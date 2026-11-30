@@ -109,6 +109,30 @@ func TestExtractPlatformHost_InvalidCredential(t *testing.T) {
 	}
 }
 
+// A pw code session's pod holds this key as PW_API_KEY and nothing else, so the key alone must say where to send it.
+func TestNewClientFromCredentialConfig_CodeSessionKeyNamesItsHostAndIsSentAsAKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("PW_PLATFORM_HOST", "")
+	key := CodeSessionKeyPrefix + base64.StdEncoding.EncodeToString([]byte("cloud.parallel.works")) + "." + base64.StdEncoding.EncodeToString([]byte("secret"))
+	t.Setenv("PW_API_KEY", key)
+
+	client, err := NewClientFromCredentialConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client.PlatformHost() != "cloud.parallel.works" {
+		t.Errorf("host = %q, want the key's", client.PlatformHost())
+	}
+	if _, ok := client.auth.(*BasicAuth); !ok {
+		t.Errorf("auth = %T, want the key sent as an API key", client.auth)
+	}
+	if IsToken(key) {
+		t.Error("a code session key is not a token")
+	}
+}
+
 func TestExtractPlatformHost_MissingHost(t *testing.T) {
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(""))
 	apiKey := APIKeyPrefix + encoded + ".secretkey"

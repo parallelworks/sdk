@@ -3845,7 +3845,7 @@ type ListAiChatAttachmentsParams struct {
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// List all attachments for a conversation.
+// List all attachments for a conversation. Requires access to the conversation.
 func (c *Client) ListAiChatAttachments(ctx context.Context, conversationID string, opts ...ListAiChatAttachmentsParams) (*ListAttachmentsBody, error) {
 
 	path := "/api/aichat/conversations/{conversationId}/attachments"
@@ -3910,7 +3910,7 @@ func (c *Client) UploadAiChatAttachment(ctx context.Context, conversationID stri
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Download an attachment file.
+// Download an attachment file. The attachment must belong to the conversation and the caller must have access to the conversation.
 func (c *Client) DownloadAiChatAttachment(ctx context.Context, conversationID string, attachmentID string) error {
 
 	path := "/api/aichat/conversations/{conversationId}/attachments/{attachmentId}"
@@ -4092,6 +4092,39 @@ func (c *Client) UpdateAiChatConversation(ctx context.Context, id string, body U
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
+}
+
+// GetAiChatGeneratingReply - Get generating reply
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Get the reply a conversation is generating so far, or null when none is. Lighter than getting the whole conversation, for following a reply while it is written.
+func (c *Client) GetAiChatGeneratingReply(ctx context.Context, id string) (*GetGeneratingReplyBody, error) {
+
+	path := "/api/aichat/conversations/{id}/generating"
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result GetGeneratingReplyBody
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// StopAiChatReply - Stop reply
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Stop the reply a conversation is generating, after it saves what it has written so far. A reply requested with X-Keep-Running keeps generating when its client disconnects, so this is how it stops.
+func (c *Client) StopAiChatReply(ctx context.Context, id string) error {
+
+	path := "/api/aichat/conversations/{id}/stop"
+	path = pathReplace(path, "id", "simple", false, id)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
 }
 
 // ListAiChatTools - List chat tools
@@ -5214,6 +5247,24 @@ func (c *Client) CompactAgentSession(ctx context.Context, machine string, id str
 	return &result, nil
 }
 
+// GetAgentSessionDiff - Get the changes a pw code session made
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns what /diff shows in the session: the files its turns changed, each turn's changes, newest first, and git's uncommitted changes in its workspace. Opens the session first when the machine isn't running it, as a command does.
+func (c *Client) GetAgentSessionDiff(ctx context.Context, machine string, id string) (*AgentWorkspaceDiff, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/diff"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentWorkspaceDiff
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SteerAgentSession - Steer a pw code session's running turn
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
@@ -5900,6 +5951,140 @@ func (c *Client) LeaveAgentSessionWorktree(ctx context.Context, machine string, 
 
 	var result AgentWorktreeLeft
 	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// ListAgentSandboxTargets - List where you can start a pw code session in a sandbox
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Lists your organization's Kubernetes clusters with pw code on, each with the namespaces it lets you run sessions in: the ones an organization admin added to pw code where the cluster's own access control lets you create Sandboxes.
+func (c *Client) ListAgentSandboxTargets(ctx context.Context) (*AgentSandboxTargets, error) {
+
+	path := "/api/code/sandbox-targets"
+
+	var result AgentSandboxTargets
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// StartAgentSandbox - Start a pw code session in a sandbox
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Creates a sandbox for a new session in a namespace of one of your organization's Kubernetes clusters, as you, and answers with it as a machine once the cluster takes it. The sandbox then starts in the background: get-agent-sandbox shows how far it is, and once its daemon answers, the session is created with the prompt and the machine lists it.
+func (c *Client) StartAgentSandbox(ctx context.Context, body StartSandboxBody) (*AgentMachine, error) {
+
+	path := "/api/code/sandboxes"
+
+	var result AgentMachine
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// GetAgentSandbox - Get a pw code session sandbox and how far it is from running
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns the sandbox as a machine, with how far its pod is from running its daemon as the cluster reports it: being scheduled, with the scheduler's reason when no node fits, pulling images, starting, running, or failed, with Kubernetes' reason.
+func (c *Client) GetAgentSandbox(ctx context.Context, machine string) (*AgentSandboxStatus, error) {
+
+	path := "/api/code/sandboxes/{machine}"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	var result AgentSandboxStatus
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// DeleteAgentSandbox - Delete a pw code session sandbox
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Deletes the sandbox with its pod, its volume and every session in it.
+func (c *Client) DeleteAgentSandbox(ctx context.Context, machine string) error {
+
+	path := "/api/code/sandboxes/{machine}"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	if err := c.do(ctx, "DELETE", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// ResumeAgentSandbox - Start a stopped pw code session sandbox again
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Runs the sandbox's pod again on its volume, with the namespace's current settings, so its sessions continue where they left off. It also retries a start that failed.
+func (c *Client) ResumeAgentSandbox(ctx context.Context, machine string) (*AgentMachine, error) {
+
+	path := "/api/code/sandboxes/{machine}/resume"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	var result AgentMachine
+	if err := c.do(ctx, "POST", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// AddAgentSandboxSources - Add repositories and buckets to a pw code session sandbox
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Adds repositories and buckets to a running sandbox's work directory, and answers once they're in. A repository is cloned onto the branch pw-code/<sandbox id>; for a GitHub one, the sandbox gets the user's own GitHub token, limited by GitHub to the sandbox's repositories, so the session can push and open pull requests as the user. A bucket's credential, as the user's access allows, lets pw buckets in the sandbox reach it. A repository that doesn't clone, or a bucket the user can't reach, is listed with why.
+func (c *Client) AddAgentSandboxSources(ctx context.Context, machine string, body AddSourcesInputBody) (*AgentMachine, error) {
+
+	path := "/api/code/sandboxes/{machine}/sources"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	var result AgentMachine
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// RemoveAgentSandboxSource - Remove a source from a pw code session sandbox
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Takes a source off the sandbox and its credential out of the pod. Its files stay in the work directory; a shared volume stays mounted until the sandbox next starts.
+func (c *Client) RemoveAgentSandboxSource(ctx context.Context, machine string, source string) (*AgentMachine, error) {
+
+	path := "/api/code/sandboxes/{machine}/sources/{source}"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "source", "simple", false, source)
+
+	var result AgentMachine
+	if err := c.do(ctx, "DELETE", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// StopAgentSandbox - Stop a pw code session sandbox
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Deletes the sandbox's pod and keeps its volume, ending any running turn. The machine lists the sessions it had while it's stopped. It's deleted, with its volume and sessions, when the namespace's retention ends, unless it starts again first.
+func (c *Client) StopAgentSandbox(ctx context.Context, machine string) (*AgentMachine, error) {
+
+	path := "/api/code/sandboxes/{machine}/stop"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	var result AgentMachine
+	if err := c.do(ctx, "POST", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
@@ -8855,6 +9040,8 @@ type ChatCompletionParams struct {
 	XPlatformTools *string `json:"X-Platform-Tools,omitempty"`
 	// Comma-separated platform tool names whose successful results the client displays as rich UI. The assistant summarizes these results without repeating their rows.
 	XRenderedTools *string `json:"X-Rendered-Tools,omitempty"`
+	// With a persisted conversation, keep generating and saving the reply when the client disconnects (true/false). Stop it with stopAIChatReply.
+	XKeepRunning *string `json:"X-Keep-Running,omitempty"`
 }
 
 // ChatCompletion - Create chat completion
@@ -8877,6 +9064,7 @@ func (c *Client) ChatCompletion(ctx context.Context, body ChatCompletionRequest,
 	setHeader(headers, "X-Allocation", false, params.XAllocation)
 	setHeader(headers, "X-Platform-Tools", false, params.XPlatformTools)
 	setHeader(headers, "X-Rendered-Tools", false, params.XRenderedTools)
+	setHeader(headers, "X-Keep-Running", false, params.XKeepRunning)
 
 	var result ChatCompletionResponse
 	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true, headers); err != nil {
@@ -8902,6 +9090,7 @@ func (c *Client) ChatCompletionStream(ctx context.Context, body ChatCompletionRe
 	setHeader(headers, "X-Allocation", false, params.XAllocation)
 	setHeader(headers, "X-Platform-Tools", false, params.XPlatformTools)
 	setHeader(headers, "X-Rendered-Tools", false, params.XRenderedTools)
+	setHeader(headers, "X-Keep-Running", false, params.XKeepRunning)
 
 	resp, err := c.doStream(ctx, "POST", path, body, "application/json", "text/event-stream", true, headers)
 	if err != nil {
@@ -8939,6 +9128,8 @@ type CreateAiResponseParams struct {
 	XUserMessageID *string `json:"X-User-Message-Id,omitempty"`
 	// Budget allocation name for org provider requests
 	XAllocation *string `json:"X-Allocation,omitempty"`
+	// With a persisted conversation, keep generating and saving the reply when the client disconnects (true/false). Stop it with stopAIChatReply.
+	XKeepRunning *string `json:"X-Keep-Running,omitempty"`
 }
 
 // CreateAiResponse - Create response (OpenAI Responses API)
@@ -8959,6 +9150,7 @@ func (c *Client) CreateAiResponse(ctx context.Context, body []byte, opts ...Crea
 	setHeader(headers, "X-Persist", false, params.XPersist)
 	setHeader(headers, "X-User-Message-Id", false, params.XUserMessageID)
 	setHeader(headers, "X-Allocation", false, params.XAllocation)
+	setHeader(headers, "X-Keep-Running", false, params.XKeepRunning)
 
 	if err := c.do(ctx, "POST", path, body, "application/octet-stream", nil, "application/json", true, headers); err != nil {
 		return parseErrorResponse(err)
@@ -13079,6 +13271,80 @@ func (c *Client) GetKubernetesPersistentVolumes(ctx context.Context, organizatio
 
 	var result []PvResponse
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// GetKubernetesPwCode - Get pw code on a cluster
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Returns whether pw code sessions may run on a Kubernetes cluster, the namespaces they run in and how, and, while pw code is on, whether agent-sandbox is ready. Organization admins only.
+func (c *Client) GetKubernetesPwCode(ctx context.Context, organization string, infraName string) (*KubernetesPwCode, error) {
+
+	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "infraName", "simple", false, infraName)
+
+	var result KubernetesPwCode
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// UpdateKubernetesPwCode - Turn pw code on or off for a cluster
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Turning pw code on installs agent-sandbox where the cluster has none, adds Sandboxes to the built-in edit and admin roles, and sets up the cluster's pw code namespaces. Turning it off deletes every session's sandbox and removes what the platform installed. Organization admins only.
+func (c *Client) UpdateKubernetesPwCode(ctx context.Context, organization string, infraName string, body PutPwCodeInputBody) (*KubernetesPwCode, error) {
+
+	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "infraName", "simple", false, infraName)
+
+	var result KubernetesPwCode
+	if err := c.do(ctx, "PUT", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// UpdateKubernetesPwCodeNamespace - Set how pw code sessions run in a namespace
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Adds a namespace to pw code, or changes how sessions run there: their image, sizes, volume, runtime class, shared volumes, permission ceiling, egress, idle limit and retention. Organization admins only.
+func (c *Client) UpdateKubernetesPwCodeNamespace(ctx context.Context, organization string, infraName string, namespace string, body KubernetesPwCodeNamespaceSettings) (*KubernetesPwCode, error) {
+
+	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code/namespaces/{namespace}"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "infraName", "simple", false, infraName)
+	path = pathReplace(path, "namespace", "simple", false, namespace)
+
+	var result KubernetesPwCode
+	if err := c.do(ctx, "PUT", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// DeleteKubernetesPwCodeNamespace - Stop pw code sessions running in a namespace
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Removes a namespace from pw code, deleting every session's sandbox there. Organization admins only.
+func (c *Client) DeleteKubernetesPwCodeNamespace(ctx context.Context, organization string, infraName string, namespace string) (*KubernetesPwCode, error) {
+
+	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code/namespaces/{namespace}"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "infraName", "simple", false, infraName)
+	path = pathReplace(path, "namespace", "simple", false, namespace)
+
+	var result KubernetesPwCode
+	if err := c.do(ctx, "DELETE", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil

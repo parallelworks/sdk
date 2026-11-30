@@ -140,6 +140,8 @@ type AiProviderUsageLimit struct {
 type APIKeyResponse struct {
 	// Budget allocation that AI usage through the key is billed to.
 	Allocation *string `json:"allocation,omitempty"`
+	// Why AI requests made with the key can't bill its allocation: deleted when the allocation was deleted, no_access when it's no longer shared with you for use. Absent while the key can bill it.
+	AllocationStatus *string `json:"allocationStatus,omitempty"`
 	// The timestamp the API key was created.
 	Created time.Time `json:"created"`
 	// When the key expires, if applicable.
@@ -606,6 +608,10 @@ type AddRemoteWorkflowVersionInputBody struct {
 	Yaml *string `json:"yaml,omitempty"`
 }
 
+type AddSourcesInputBody struct {
+	Sources []SandboxSourceBody `json:"sources"`
+}
+
 type AddWorkspaceMountBody struct {
 	// The ID of the cluster or instance to mount.
 	ResourceID string `json:"resourceId"`
@@ -721,6 +727,8 @@ type AgentCommandOutput struct {
 	Note *string `json:"note,omitempty"`
 	// What the command printed.
 	Output string `json:"output"`
+	// The shell sandbox /status reports for this caller by default, not the sandbox a particular command ran under.
+	ShellSandboxDefault *string `json:"shellSandboxDefault,omitempty"`
 }
 
 type AgentCompactBody struct {
@@ -734,6 +742,40 @@ type AgentCompacted struct {
 	// False when there was nothing to summarize.
 	Compacted bool   `json:"compacted"`
 	Output    string `json:"output"`
+}
+
+type AgentDiffFile struct {
+	Added int64 `json:"added"`
+	// A binary file, shown without hunks or line counts.
+	Binary *bool           `json:"binary,omitempty"`
+	Hunks  []AgentDiffHunk `json:"hunks,omitempty"`
+	// A file too large to show, without hunks or line counts.
+	Large   *bool  `json:"large,omitempty"`
+	Path    string `json:"path"`
+	Removed int64  `json:"removed"`
+	Status  string `json:"status"`
+}
+
+type AgentDiffHunk struct {
+	// The changes with up to three lines of context, each starting with ' ', '-' or '+'.
+	Lines    []string `json:"lines"`
+	NewStart int64    `json:"newStart"`
+	OldStart int64    `json:"oldStart"`
+}
+
+type AgentDiffSource struct {
+	Error *string `json:"error,omitempty"`
+	// Changed files, sorted by path.
+	Files []AgentDiffFile `json:"files"`
+	// How many changed files are past the list's cap.
+	More *int64 `json:"more,omitempty"`
+}
+
+type AgentDiffTurn struct {
+	Diff AgentDiffSource `json:"diff"`
+	// The turn's place among the turns rewinding keeps, from 1.
+	Number int64  `json:"number"`
+	Prompt string `json:"prompt"`
 }
 
 type AgentDirectionBody struct {
@@ -853,11 +895,11 @@ type AgentMachine struct {
 	Home *string `json:"home,omitempty"`
 	// Hostname the daemon reported, when it answered.
 	Hostname *string `json:"hostname,omitempty"`
-	// Hex ObjectID of the cluster, pool, or instance document; for a local computer, the id its pw code daemon registered; workspace for the caller's own workspace.
+	// Hex ObjectID of the cluster, pool, instance or session sandbox document; for a local computer, the id its pw code daemon registered; workspace for the caller's own workspace.
 	ID string `json:"id"`
 	// The icon uploaded for the resource.
 	ImageURL *string `json:"imageUrl,omitempty"`
-	// local is a computer whose pw code daemon connected itself; workspace is the caller's own workspace, which is always listed; the others are resources reached through their pw agent.
+	// local is a computer whose pw code daemon connected itself; workspace is the caller's own workspace, which is always listed; pod is a session sandbox on a Kubernetes cluster, reached through the cluster's API server; the others are resources reached through their pw agent.
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 	// Operating system as Go names it (darwin, linux, windows): the one the machine's pw code daemon reported when it answered, else the one an existing cluster's agent reported.
@@ -865,14 +907,23 @@ type AgentMachine struct {
 	// Platform username of the resource owner.
 	Owner string `json:"owner"`
 	// Modes the machine's pw code daemon accepts. Absent when the daemon predates the list, in which case it accepts read-only, accept-edits, bypass-permissions and plan.
-	PermissionModes         []string `json:"permissionModes,omitempty"`
-	RemoteMaxPermissionMode *string  `json:"remoteMaxPermissionMode,omitempty"`
-	RemoteStart             *bool    `json:"remoteStart,omitempty"`
+	PermissionModes []string `json:"permissionModes,omitempty"`
+	// The pw build the machine's pw code daemon runs, when it answered. Canary builds share a release, so only the build tells two of them apart.
+	PwBuild  *string   `json:"pwBuild,omitempty"`
+	PwUpdate *PwUpdate `json:"pwUpdate,omitempty"`
+	// The daemon installs the platform's newest pw when a session on it runs /upgrade.
+	PwUpgrade *bool `json:"pwUpgrade,omitempty"`
+	// The pw release the machine's pw code daemon runs, when it answered.
+	PwVersion               *string       `json:"pwVersion,omitempty"`
+	RemoteMaxPermissionMode *string       `json:"remoteMaxPermissionMode,omitempty"`
+	RemoteStart             *bool         `json:"remoteStart,omitempty"`
+	Sandbox                 *AgentSandbox `json:"sandbox,omitempty"`
 	// Scheduler of an existing cluster.
 	SchedulerType *string `json:"schedulerType,omitempty"`
 	// The daemon stores which of the reader's groups a session is in.
-	SessionGroups *bool  `json:"sessionGroups,omitempty"`
-	Status        string `json:"status"`
+	SessionGroups *bool `json:"sessionGroups,omitempty"`
+	// starting, stopped and failed are a session sandbox's, which then lists the sessions it had when it last stopped.
+	Status string `json:"status"`
 	// Session store the pw code daemon reported, when it answered. Machines with the same store list the same sessions, which are listed once.
 	StoreID *string `json:"storeId,omitempty"`
 }
@@ -936,6 +987,103 @@ type AgentPullRequests struct {
 type AgentRenameBody struct {
 	// What to call the session in the list.
 	Name string `json:"name"`
+}
+
+type AgentSandbox struct {
+	// Name of the Kubernetes cluster.
+	Cluster string `json:"cluster"`
+	// When a stopped sandbox, its volume and its sessions are deleted, unless it starts again first.
+	DeleteAt *time.Time `json:"deleteAt,omitempty"`
+	// Why the sandbox failed to start, when its state is failed, or why its first session couldn't be created, when it runs.
+	Error     *string `json:"error,omitempty"`
+	Namespace string  `json:"namespace"`
+	// The session the sandbox started with, once its daemon created it.
+	SessionID *string `json:"sessionId,omitempty"`
+	// The namespace's size the sandbox runs at.
+	Size string `json:"size"`
+	// What was added to the sandbox's work directory.
+	Sources   []AgentSandboxSource `json:"sources"`
+	State     string               `json:"state"`
+	StoppedAt *time.Time           `json:"stoppedAt,omitempty"`
+}
+
+type AgentSandboxCluster struct {
+	// Why the cluster didn't say which namespaces you may use. It lists none then.
+	Error *string `json:"error,omitempty"`
+	Name  string  `json:"name"`
+	// The namespaces pw code runs in that the cluster lets you run sessions in.
+	Namespaces []AgentSandboxNamespace `json:"namespaces"`
+}
+
+type AgentSandboxNamespace struct {
+	// The platform groups bound to the namespace with more than view, whose members can reach a session's pod there, with its files and the credentials of what's added to it. Empty when there are none, and null when the platform couldn't list them.
+	Groups []string `json:"groups"`
+	// How long a session sits idle before it's stopped.
+	IdleMinutes int64  `json:"idleMinutes"`
+	Name        string `json:"name"`
+	// Someone besides the platform's groups and you is bound to the namespace with more than view, such as a user, a service account or a group the platform doesn't manage. False when groups is null, since the platform couldn't check.
+	Others bool `json:"others"`
+	// The widest authority a session runs with here.
+	PermissionCeiling string `json:"permissionCeiling"`
+	// How long a stopped session is kept before it's deleted.
+	RetentionDays int64 `json:"retentionDays"`
+	// The namespace's volume claims a sandbox may mount when it starts.
+	SharedVolumes []AgentSandboxSharedVolume `json:"sharedVolumes"`
+	// The sizes a session may run at here; the first is the default.
+	Sizes []AgentSandboxSize `json:"sizes"`
+}
+
+type AgentSandboxProgress struct {
+	Message *string `json:"message,omitempty"`
+	// How far the sandbox is from running its daemon.
+	Phase string `json:"phase"`
+	// Kubernetes' reason, such as Unschedulable or ImagePullBackOff, when it has one.
+	Reason *string `json:"reason,omitempty"`
+}
+
+type AgentSandboxSharedVolume struct {
+	ClaimName string `json:"claimName"`
+	// A session may write to it; otherwise it's mounted read-only.
+	Writable bool `json:"writable"`
+}
+
+type AgentSandboxSize struct {
+	// CPU, as a Kubernetes quantity.
+	CPU string `json:"cpu"`
+	// Memory, as a Kubernetes quantity.
+	Memory string `json:"memory"`
+	Name   string `json:"name"`
+}
+
+type AgentSandboxSource struct {
+	// The branch a repository was cloned from; its default when empty. The session works on pw-code/<sandbox id>.
+	Branch *string `json:"branch,omitempty"`
+	// A bucket's address, pw://owner/name.
+	Bucket *string `json:"bucket,omitempty"`
+	// Why the source isn't usable, as when a repository didn't clone or a bucket can no longer be reached.
+	Error *string `json:"error,omitempty"`
+	// The source's folder of the work directory, /home/agent/work. A bucket's names it only: pw buckets reaches the bucket by its address.
+	Folder string `json:"folder"`
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	// Why a source isn't writable: the user hasn't connected GitHub; connected it with a personal access token, which GitHub can't limit to some repositories; GitHub refused to limit their token to the sandbox's repositories, as when the platform's GitHub App isn't installed where they live; the repository isn't on GitHub; the user may only read the bucket; or the namespace shares the volume read-only.
+	ReadOnlyReason *string `json:"readOnlyReason,omitempty"`
+	// A repository's clone URL.
+	URL *string `json:"url,omitempty"`
+	// A shared volume's claim.
+	Volume   *string `json:"volume,omitempty"`
+	Writable bool    `json:"writable"`
+}
+
+type AgentSandboxStatus struct {
+	// Why the cluster didn't answer, when it didn't.
+	Error    *string               `json:"error,omitempty"`
+	Machine  AgentMachine          `json:"machine"`
+	Progress *AgentSandboxProgress `json:"progress,omitempty"`
+}
+
+type AgentSandboxTargets struct {
+	Clusters []AgentSandboxCluster `json:"clusters"`
 }
 
 type AgentSession struct {
@@ -1090,6 +1238,7 @@ type AgentStreamEvent struct {
 	ApprovalID    *string          `json:"approvalId,omitempty"`
 	Archive       *ArchiveChange   `json:"archive,omitempty"`
 	Args          *string          `json:"args,omitempty"`
+	At            *time.Time       `json:"at,omitempty"`
 	Background    *bool            `json:"background,omitempty"`
 	CallID        *string          `json:"callId,omitempty"`
 	Client        *string          `json:"client,omitempty"`
@@ -1131,6 +1280,13 @@ type AgentTranscript struct {
 	// The history before the tail's, oldest first. The whole history is older followed by tail.history.
 	Older []HistoryItem      `json:"older"`
 	Tail  AgentSessionDetail `json:"tail"`
+}
+
+type AgentWorkspaceDiff struct {
+	Session AgentDiffSource `json:"session"`
+	// Each turn's changes, newest first.
+	Turns       []AgentDiffTurn  `json:"turns"`
+	Uncommitted *AgentDiffSource `json:"uncommitted,omitempty"`
 }
 
 type AgentWorktreeLeft struct {
@@ -4227,7 +4383,8 @@ type ConversationResponse struct {
 	// Whether the user can add messages
 	CanCollaborate bool `json:"canCollaborate"`
 	// Creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
+	CreatedAt  time.Time        `json:"createdAt"`
+	Generating *GeneratingReply `json:"generating,omitempty"`
 	// Conversation ID
 	ID string `json:"id"`
 	// Whether the current user owns this conversation
@@ -4404,6 +4561,8 @@ type CreateAPIKeyInputBody struct {
 type CreateAPIKeyOutputBody struct {
 	// Budget allocation that AI usage through the key is billed to.
 	Allocation *string `json:"allocation,omitempty"`
+	// Why AI requests made with the key can't bill its allocation: deleted when the allocation was deleted, no_access when it's no longer shared with you for use. Absent while the key can bill it.
+	AllocationStatus *string `json:"allocationStatus,omitempty"`
 	// The timestamp the API key was created.
 	Created time.Time `json:"created"`
 	// When the key expires, if applicable.
@@ -7026,6 +7185,21 @@ type GenerateNodeTokenOutputBody struct {
 	Token string `json:"token"`
 }
 
+type GeneratingReply struct {
+	// Text written so far
+	Content string `json:"content"`
+	// ID the reply's message will have
+	MessageID string `json:"messageId"`
+	// Model writing the reply
+	Model string `json:"model"`
+	// Message the reply answers
+	ParentID *string `json:"parentId"`
+	// Reasoning written so far
+	Reasoning string `json:"reasoning"`
+	// When the reply started
+	StartedAt time.Time `json:"startedAt"`
+}
+
 type GetAccessResponse struct {
 	// Access permissions by permission type
 	Permissions map[string]NetworkPermissions `json:"permissions"`
@@ -7048,6 +7222,10 @@ type GetCodeSettingsOutputBody struct {
 	// The display name of the caller's organization, for crediting its announcements.
 	OrganizationDisplayName string          `json:"organizationDisplayName"`
 	Settings                OrgCodeSettings `json:"settings"`
+}
+
+type GetGeneratingReplyBody struct {
+	Generating *GeneratingReply `json:"generating,omitempty"`
 }
 
 type GetMessageSiblingsBody struct {
@@ -9733,6 +9911,91 @@ type KubernetesMetricEntry struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
+type KubernetesPwCode struct {
+	AgentSandbox KubernetesPwCodeAgentSandbox `json:"agentSandbox"`
+	// Set when turning pw code off. False when the platform's agent-sandbox stayed because a Sandbox was left; turning pw code off again removes it. Unset when it stayed because pw code is on for the same cluster in another organization, which removes it when it turns pw code off, and when the cluster runs its own agent-sandbox.
+	AgentSandboxRemoved *bool `json:"agentSandboxRemoved,omitempty"`
+	// pw code sessions may run on the cluster.
+	Enabled bool `json:"enabled"`
+	// The namespaces sessions run in.
+	Namespaces []KubernetesPwCodeNamespace `json:"namespaces"`
+}
+
+type KubernetesPwCodeAgentSandbox struct {
+	// The platform installed agent-sandbox; otherwise the cluster runs its own.
+	InstalledByPlatform bool `json:"installedByPlatform"`
+	// The platform reached the cluster to check on agent-sandbox or, turning pw code off, to delete its sessions and what the platform installed. False after turning off means all of it stayed; turning pw code off again removes it.
+	Reachable bool `json:"reachable"`
+	// The cluster serves Sandboxes, and the platform's agent-sandbox controller runs.
+	Ready bool `json:"ready"`
+	// The agent-sandbox release the platform installed.
+	Version *string `json:"version,omitempty"`
+}
+
+type KubernetesPwCodeNamespace struct {
+	// The address ranges sessions may reach, in place of the internet. Set it when the platform, or anything a session needs, has a private address.
+	EgressCidrs []string `json:"egressCidrs,omitempty"`
+	// How long a session stays up with nothing running before it stops.
+	IdleMinutes *int64 `json:"idleMinutes,omitempty"`
+	// The image a session's agent runs in: any image with a shell and git, such as a group's build image.
+	Image *string `json:"image,omitempty"`
+	// The namespace.
+	Name string `json:"name"`
+	// The widest permission mode a session may run in.
+	PermissionCeiling *string `json:"permissionCeiling,omitempty"`
+	// How long a stopped session, and its volume, is kept.
+	RetentionDays *int64 `json:"retentionDays,omitempty"`
+	// A runtime class that sandboxes the kernel, such as gVisor or Kata; the node's runtime when empty.
+	RuntimeClass *string `json:"runtimeClass,omitempty"`
+	// The namespace's volume claims a user may mount in a session.
+	SharedVolumes []KubernetesPwCodeSharedVolume `json:"sharedVolumes,omitempty"`
+	// The sizes a user may pick from. Requests equal limits.
+	Sizes []KubernetesPwCodeSize `json:"sizes,omitempty"`
+	// The storage class of a session's volume; the cluster's default when empty. It must bind on first use, so a volume lands in a zone a session's pod can run in.
+	StorageClass *string `json:"storageClass,omitempty"`
+	// The size of a session's volume, as a Kubernetes quantity.
+	VolumeSize *string `json:"volumeSize,omitempty"`
+}
+
+type KubernetesPwCodeNamespaceSettings struct {
+	// The address ranges sessions may reach, in place of the internet. Set it when the platform, or anything a session needs, has a private address.
+	EgressCidrs []string `json:"egressCidrs,omitempty"`
+	// How long a session stays up with nothing running before it stops.
+	IdleMinutes *int64 `json:"idleMinutes,omitempty"`
+	// The image a session's agent runs in: any image with a shell and git, such as a group's build image.
+	Image *string `json:"image,omitempty"`
+	// The widest permission mode a session may run in.
+	PermissionCeiling *string `json:"permissionCeiling,omitempty"`
+	// How long a stopped session, and its volume, is kept.
+	RetentionDays *int64 `json:"retentionDays,omitempty"`
+	// A runtime class that sandboxes the kernel, such as gVisor or Kata; the node's runtime when empty.
+	RuntimeClass *string `json:"runtimeClass,omitempty"`
+	// The namespace's volume claims a user may mount in a session.
+	SharedVolumes []KubernetesPwCodeSharedVolume `json:"sharedVolumes,omitempty"`
+	// The sizes a user may pick from. Requests equal limits.
+	Sizes []KubernetesPwCodeSize `json:"sizes,omitempty"`
+	// The storage class of a session's volume; the cluster's default when empty. It must bind on first use, so a volume lands in a zone a session's pod can run in.
+	StorageClass *string `json:"storageClass,omitempty"`
+	// The size of a session's volume, as a Kubernetes quantity.
+	VolumeSize *string `json:"volumeSize,omitempty"`
+}
+
+type KubernetesPwCodeSharedVolume struct {
+	// A volume claim in the namespace.
+	ClaimName string `json:"claimName"`
+	// Sessions may write to it. A writable shared volume is the one place a session's mistakes reach past its sandbox.
+	Writable *bool `json:"writable,omitempty"`
+}
+
+type KubernetesPwCodeSize struct {
+	// CPU cores a session gets, as a Kubernetes quantity.
+	CPU string `json:"cpu"`
+	// Memory a session gets, as a Kubernetes quantity.
+	Memory string `json:"memory"`
+	// What the user picks the size by.
+	Name string `json:"name"`
+}
+
 type KubernetesServiceResponse struct {
 	// Cluster name
 	Cluster string `json:"cluster"`
@@ -11930,7 +12193,8 @@ type OrgCodeSettings struct {
 	// Disable Claude Code accounts, subscription models, and execution, even when Claude Code is installed on the agent host. Members cannot override an organization restriction.
 	DisableClaudeCode *bool `json:"disableClaudeCode,omitempty"`
 	// Add pw code's Co-Authored-By trailer to the commits it makes and its attribution line to the pull requests it opens. Replaces each member's own includeCoAuthoredBy setting.
-	IncludeCoAuthoredBy *bool `json:"includeCoAuthoredBy,omitempty"`
+	IncludeCoAuthoredBy *bool                `json:"includeCoAuthoredBy,omitempty"`
+	Sandbox             *SandboxRequirements `json:"sandbox,omitempty"`
 }
 
 type OrgConnectionPermissionsOutputBody struct {
@@ -14096,6 +14360,11 @@ type PutPlatformAttachedStorage struct {
 	StorageID string `json:"storageId"`
 }
 
+type PutPwCodeInputBody struct {
+	// Turn pw code on or off for the cluster. Turning it off deletes every session's sandbox and what the platform installed.
+	Enabled bool `json:"enabled"`
+}
+
 type PutSMTPConfigInputBody struct {
 	// Address emails are sent from. Defaults to noreply@parallelworks.com.
 	FromAddress *string `json:"fromAddress,omitempty"`
@@ -14171,6 +14440,16 @@ type PvResponse struct {
 	StorageClass string `json:"storageClass"`
 	// Volume attributes class
 	VolumeAttributesClass string `json:"volumeAttributesClass"`
+}
+
+type PwUpdate struct {
+	Canary   *bool   `json:"canary,omitempty"`
+	Error    *string `json:"error,omitempty"`
+	Host     *string `json:"host,omitempty"`
+	Path     *string `json:"path,omitempty"`
+	Progress *int64  `json:"progress,omitempty"`
+	State    string  `json:"state"`
+	Version  string  `json:"version"`
 }
 
 type PythonEnvironmentRef struct {
@@ -14505,6 +14784,7 @@ type RegisterNodeOutputBody struct {
 }
 
 type RemotePolicy struct {
+	Managed           *bool  `json:"managed,omitempty"`
 	MaxPermissionMode string `json:"maxPermissionMode"`
 	NewSessions       bool   `json:"newSessions"`
 	Start             bool   `json:"start"`
@@ -15336,6 +15616,31 @@ type SSHPublicKey struct {
 	Title          string  `json:"title"`
 }
 
+type SandboxRequirements struct {
+	// Require full sandbox protection for shell commands on web or remote turns.
+	RequireFullForWeb *bool `json:"requireFullForWeb,omitempty"`
+	// Require full sandbox protection for shell commands in every session.
+	Required *bool `json:"required,omitempty"`
+}
+
+type SandboxSourceBody struct {
+	// The branch a repository is cloned from; its default when empty.
+	Branch *string `json:"branch,omitempty"`
+	// The source's folder of the work directory; the repository's or bucket's name when empty. A volume goes in its claim's.
+	Folder *string `json:"folder,omitempty"`
+	Kind   string  `json:"kind"`
+	// A bucket's name.
+	Name *string `json:"name,omitempty"`
+	// A bucket's owner, as in pw://owner/name.
+	Owner *string `json:"owner,omitempty"`
+	// A repository's https URL, or a GitHub one's owner/name. The session gets the user's own GitHub token, limited to the sandbox's GitHub repositories, so it can push and open pull requests as the user; all of a sandbox's GitHub repositories belong to one account or organization.
+	URL *string `json:"url,omitempty"`
+	// One of the namespace's shared volume claims; only when the sandbox starts.
+	Volume *string `json:"volume,omitempty"`
+	// Write to a bucket or volume, when the user and the namespace allow it.
+	Writable *bool `json:"writable,omitempty"`
+}
+
 type SavedCostReportFilters struct {
 	Metadata     []string `json:"metadata,omitempty"`
 	Resource     []string `json:"resource,omitempty"`
@@ -16060,6 +16365,29 @@ type StartRunInBody struct {
 	Kind string `json:"kind"`
 	// Limit the run to these secret types; empty runs all. Cloud credentials (aws, azure, gcp, openstack, oracle, hmac) are only copied to Haven: every reader still takes Vault's, so Vault's value always wins.
 	Types []string `json:"types,omitempty"`
+}
+
+type StartSandboxBody struct {
+	// Allocation to bill the session to. Required for org provider models.
+	Allocation *string `json:"allocation,omitempty"`
+	// Name of a Kubernetes cluster of your organization with pw code on.
+	Cluster string `json:"cluster"`
+	// Reasoning effort; the sandbox's default is used when empty.
+	Effort *string `json:"effort,omitempty"`
+	// Model id from your organization's AI providers, as owner:provider/model-name. A prompt needs one: a sandbox has no default model, and no Claude Code subscription sign-in for a Claude Code model.
+	Model *string `json:"model,omitempty"`
+	// What to call the sandbox; the namespace's name when empty.
+	Name *string `json:"name,omitempty"`
+	// One of the namespaces list-agent-sandbox-targets lists for the cluster.
+	Namespace string `json:"namespace"`
+	// Authority the session runs with, clamped to the namespace's permission ceiling.
+	PermissionMode *string `json:"permissionMode,omitempty"`
+	// Starts a session with this first turn as soon as the sandbox runs. Without one the sandbox runs with no session, and one is started in it as on any machine.
+	Prompt *string `json:"prompt,omitempty"`
+	// One of the namespace's sizes; its first when empty.
+	Size *string `json:"size,omitempty"`
+	// Repositories, buckets and shared volumes to put in the work directory before the session starts. With one repository and nothing else, the session works in its folder.
+	Sources []SandboxSourceBody `json:"sources,omitempty"`
 }
 
 type StepSummary struct {

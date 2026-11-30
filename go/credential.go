@@ -22,6 +22,9 @@ const (
 	// ClusterSessionTokenPrefix marks a cluster session's opaque token, named and
 	// sent like a workflow run's.
 	ClusterSessionTokenPrefix = "pwcs_"
+	// CodeSessionKeyPrefix marks the API key a pw code session's pod holds. It
+	// names its platform host and is sent like an API key.
+	CodeSessionKeyPrefix = "pwcd_"
 )
 
 // hostNamingTokenPrefixes mark opaque tokens that name their platform host like an API key and are sent as Bearer tokens.
@@ -61,14 +64,17 @@ func IsToken(credential string) bool {
 
 // ExtractPlatformHost extracts the platform host from an API key or JWT token.
 //
-// For API keys (pwt_xxxx.yyyy) and workflow run, instance and cluster session
-// tokens (pwwr_, pwin_, pwcs_ followed by xxxx.yyyy): decodes
-// the first part after the prefix to get the host
+// For API keys (pwt_xxxx.yyyy), pw code session keys (pwcd_) and workflow run,
+// instance and cluster session tokens (pwwr_, pwin_, pwcs_ followed by xxxx.yyyy):
+// decodes the first part after the prefix to get the host
 // For JWT tokens: decodes the payload (second segment) and reads platform_host field
 func ExtractPlatformHost(credential string) (string, error) {
 	credential = strings.TrimSpace(credential)
 	if IsAPIKey(credential) {
 		return extractHostFromAPIKey(credential, APIKeyPrefix)
+	}
+	if strings.HasPrefix(credential, CodeSessionKeyPrefix) {
+		return extractHostFromAPIKey(credential, CodeSessionKeyPrefix)
 	}
 	if prefix, ok := hostNamingTokenPrefix(credential); ok {
 		return extractHostFromAPIKey(credential, prefix)

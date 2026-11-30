@@ -147,6 +147,14 @@
             "description": "Budget allocation that AI usage through the key is billed to.",
             "type": "string"
           },
+          "allocationStatus": {
+            "description": "Why AI requests made with the key can't bill its allocation: deleted when the allocation was deleted, no_access when it's no longer shared with you for use. Absent while the key can bill it.",
+            "enum": [
+              "deleted",
+              "no_access"
+            ],
+            "type": "string"
+          },
           "created": {
             "description": "The timestamp the API key was created.",
             "format": "date-time",
@@ -1464,6 +1472,26 @@
         ],
         "type": "object"
       },
+      "AddSourcesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxSourceBody"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "type": "object"
+      },
       "AddWorkspaceMountBody": {
         "additionalProperties": false,
         "properties": {
@@ -1860,6 +1888,10 @@
           "output": {
             "description": "What the command printed.",
             "type": "string"
+          },
+          "shellSandboxDefault": {
+            "description": "The shell sandbox /status reports for this caller by default, not the sandbox a particular command ran under.",
+            "type": "string"
           }
         },
         "required": [
@@ -1896,6 +1928,132 @@
         "required": [
           "output",
           "compacted"
+        ],
+        "type": "object"
+      },
+      "AgentDiffFile": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "binary": {
+            "description": "A binary file, shown without hunks or line counts.",
+            "type": "boolean"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/AgentDiffHunk"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "large": {
+            "description": "A file too large to show, without hunks or line counts.",
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "removed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "added",
+              "modified",
+              "deleted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "added",
+          "removed"
+        ],
+        "type": "object"
+      },
+      "AgentDiffHunk": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "The changes with up to three lines of context, each starting with ' ', '-' or '+'.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "newStart": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "oldStart": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "oldStart",
+          "newStart",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "AgentDiffSource": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "files": {
+            "description": "Changed files, sorted by path.",
+            "items": {
+              "$ref": "#/components/schemas/AgentDiffFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "more": {
+            "description": "How many changed files are past the list's cap.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "AgentDiffTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "diff": {
+            "$ref": "#/components/schemas/AgentDiffSource"
+          },
+          "number": {
+            "description": "The turn's place among the turns rewinding keeps, from 1.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "prompt",
+          "diff"
         ],
         "type": "object"
       },
@@ -2232,7 +2390,7 @@
             "type": "string"
           },
           "id": {
-            "description": "Hex ObjectID of the cluster, pool, or instance document; for a local computer, the id its pw code daemon registered; workspace for the caller's own workspace.",
+            "description": "Hex ObjectID of the cluster, pool, instance or session sandbox document; for a local computer, the id its pw code daemon registered; workspace for the caller's own workspace.",
             "type": "string"
           },
           "imageUrl": {
@@ -2240,12 +2398,13 @@
             "type": "string"
           },
           "kind": {
-            "description": "local is a computer whose pw code daemon connected itself; workspace is the caller's own workspace, which is always listed; the others are resources reached through their pw agent.",
+            "description": "local is a computer whose pw code daemon connected itself; workspace is the caller's own workspace, which is always listed; pod is a session sandbox on a Kubernetes cluster, reached through the cluster's API server; the others are resources reached through their pw agent.",
             "enum": [
               "cloud",
               "existing",
               "instance",
               "local",
+              "pod",
               "workspace"
             ],
             "type": "string"
@@ -2278,6 +2437,22 @@
               "null"
             ]
           },
+          "pwBuild": {
+            "description": "The pw build the machine's pw code daemon runs, when it answered. Canary builds share a release, so only the build tells two of them apart.",
+            "type": "string"
+          },
+          "pwUpdate": {
+            "$ref": "#/components/schemas/PwUpdate",
+            "description": "A newer pw than the machine's pw code daemon runs, and how far installing it got. Absent when its pw is the newest, or the daemon predates reporting one."
+          },
+          "pwUpgrade": {
+            "description": "The daemon installs the platform's newest pw when a session on it runs /upgrade.",
+            "type": "boolean"
+          },
+          "pwVersion": {
+            "description": "The pw release the machine's pw code daemon runs, when it answered.",
+            "type": "string"
+          },
           "remoteMaxPermissionMode": {
             "enum": [
               "",
@@ -2292,6 +2467,10 @@
           "remoteStart": {
             "type": "boolean"
           },
+          "sandbox": {
+            "$ref": "#/components/schemas/AgentSandbox",
+            "description": "Where a session sandbox runs; set only for kind pod."
+          },
           "schedulerType": {
             "description": "Scheduler of an existing cluster.",
             "type": "string"
@@ -2301,13 +2480,16 @@
             "type": "boolean"
           },
           "status": {
+            "description": "starting, stopped and failed are a session sandbox's, which then lists the sessions it had when it last stopped.",
             "enum": [
               "connected",
               "no_daemon",
               "no_agent",
               "unreachable",
               "unsupported_agent",
-              "starting"
+              "starting",
+              "stopped",
+              "failed"
             ],
             "type": "string"
           },
@@ -2535,6 +2717,336 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "AgentSandbox": {
+        "additionalProperties": false,
+        "properties": {
+          "cluster": {
+            "description": "Name of the Kubernetes cluster.",
+            "type": "string"
+          },
+          "deleteAt": {
+            "description": "When a stopped sandbox, its volume and its sessions are deleted, unless it starts again first.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the sandbox failed to start, when its state is failed, or why its first session couldn't be created, when it runs.",
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "sessionId": {
+            "description": "The session the sandbox started with, once its daemon created it.",
+            "type": "string"
+          },
+          "size": {
+            "description": "The namespace's size the sandbox runs at.",
+            "type": "string"
+          },
+          "sources": {
+            "description": "What was added to the sandbox's work directory.",
+            "items": {
+              "$ref": "#/components/schemas/AgentSandboxSource"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "starting",
+              "running",
+              "stopped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "stoppedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cluster",
+          "namespace",
+          "size",
+          "state",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxCluster": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the cluster didn't say which namespaces you may use. It lists none then.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespaces": {
+            "description": "The namespaces pw code runs in that the cluster lets you run sessions in.",
+            "items": {
+              "$ref": "#/components/schemas/AgentSandboxNamespace"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "namespaces"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxNamespace": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "description": "The platform groups bound to the namespace with more than view, whose members can reach a session's pod there, with its files and the credentials of what's added to it. Empty when there are none, and null when the platform couldn't list them.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "idleMinutes": {
+            "description": "How long a session sits idle before it's stopped.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "others": {
+            "description": "Someone besides the platform's groups and you is bound to the namespace with more than view, such as a user, a service account or a group the platform doesn't manage. False when groups is null, since the platform couldn't check.",
+            "type": "boolean"
+          },
+          "permissionCeiling": {
+            "description": "The widest authority a session runs with here.",
+            "enum": [
+              "read-only",
+              "accept-edits",
+              "auto",
+              "bypass-permissions",
+              "plan"
+            ],
+            "type": "string"
+          },
+          "retentionDays": {
+            "description": "How long a stopped session is kept before it's deleted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sharedVolumes": {
+            "description": "The namespace's volume claims a sandbox may mount when it starts.",
+            "items": {
+              "$ref": "#/components/schemas/AgentSandboxSharedVolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sizes": {
+            "description": "The sizes a session may run at here; the first is the default.",
+            "items": {
+              "$ref": "#/components/schemas/AgentSandboxSize"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "sizes",
+          "permissionCeiling",
+          "idleMinutes",
+          "retentionDays",
+          "sharedVolumes",
+          "groups",
+          "others"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "phase": {
+            "description": "How far the sandbox is from running its daemon.",
+            "enum": [
+              "scheduling",
+              "pulling",
+              "starting",
+              "running",
+              "stopped",
+              "failed",
+              "gone"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Kubernetes' reason, such as Unschedulable or ImagePullBackOff, when it has one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxSharedVolume": {
+        "additionalProperties": false,
+        "properties": {
+          "claimName": {
+            "type": "string"
+          },
+          "writable": {
+            "description": "A session may write to it; otherwise it's mounted read-only.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "claimName",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxSize": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "CPU, as a Kubernetes quantity.",
+            "type": "string"
+          },
+          "memory": {
+            "description": "Memory, as a Kubernetes quantity.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "cpu",
+          "memory"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxSource": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "The branch a repository was cloned from; its default when empty. The session works on pw-code/\u003csandbox id\u003e.",
+            "type": "string"
+          },
+          "bucket": {
+            "description": "A bucket's address, pw://owner/name.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the source isn't usable, as when a repository didn't clone or a bucket can no longer be reached.",
+            "type": "string"
+          },
+          "folder": {
+            "description": "The source's folder of the work directory, /home/agent/work. A bucket's names it only: pw buckets reaches the bucket by its address.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "repository",
+              "bucket",
+              "volume"
+            ],
+            "type": "string"
+          },
+          "readOnlyReason": {
+            "description": "Why a source isn't writable: the user hasn't connected GitHub; connected it with a personal access token, which GitHub can't limit to some repositories; GitHub refused to limit their token to the sandbox's repositories, as when the platform's GitHub App isn't installed where they live; the repository isn't on GitHub; the user may only read the bucket; or the namespace shares the volume read-only.",
+            "enum": [
+              "",
+              "github_not_connected",
+              "github_personal_token",
+              "github_unreachable",
+              "not_github",
+              "bucket_read_only",
+              "volume_read_only"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "A repository's clone URL.",
+            "type": "string"
+          },
+          "volume": {
+            "description": "A shared volume's claim.",
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "folder",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the cluster didn't answer, when it didn't.",
+            "type": "string"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/AgentMachine"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AgentSandboxProgress",
+            "description": "Absent when the cluster didn't answer."
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxTargets": {
+        "additionalProperties": false,
+        "properties": {
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSandboxCluster"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clusters"
         ],
         "type": "object"
       },
@@ -3092,6 +3604,10 @@
           "args": {
             "type": "string"
           },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "background": {
             "type": "boolean"
           },
@@ -3245,6 +3761,34 @@
         "required": [
           "tail",
           "older"
+        ],
+        "type": "object"
+      },
+      "AgentWorkspaceDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/AgentDiffSource",
+            "description": "The files the session's turns changed."
+          },
+          "turns": {
+            "description": "Each turn's changes, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentDiffTurn"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "uncommitted": {
+            "$ref": "#/components/schemas/AgentDiffSource",
+            "description": "git's uncommitted changes in the session's workspace; absent outside a git repository."
+          }
+        },
+        "required": [
+          "session",
+          "turns"
         ],
         "type": "object"
       },
@@ -13020,6 +13564,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "generating": {
+            "$ref": "#/components/schemas/GeneratingReply",
+            "description": "The reply still being written, when one is"
+          },
           "id": {
             "description": "Conversation ID",
             "type": "string"
@@ -13552,6 +14100,14 @@
         "properties": {
           "allocation": {
             "description": "Budget allocation that AI usage through the key is billed to.",
+            "type": "string"
+          },
+          "allocationStatus": {
+            "description": "Why AI requests made with the key can't bill its allocation: deleted when the allocation was deleted, no_access when it's no longer shared with you for use. Absent while the key can bill it.",
+            "enum": [
+              "deleted",
+              "no_access"
+            ],
             "type": "string"
           },
           "created": {
@@ -21192,6 +21748,48 @@
         ],
         "type": "object"
       },
+      "GeneratingReply": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "Text written so far",
+            "type": "string"
+          },
+          "messageId": {
+            "description": "ID the reply's message will have",
+            "type": "string"
+          },
+          "model": {
+            "description": "Model writing the reply",
+            "type": "string"
+          },
+          "parentId": {
+            "description": "Message the reply answers",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasoning": {
+            "description": "Reasoning written so far",
+            "type": "string"
+          },
+          "startedAt": {
+            "description": "When the reply started",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messageId",
+          "parentId",
+          "model",
+          "content",
+          "reasoning",
+          "startedAt"
+        ],
+        "type": "object"
+      },
       "GetAccessResponse": {
         "additionalProperties": false,
         "properties": {
@@ -21266,13 +21864,22 @@
           },
           "settings": {
             "$ref": "#/components/schemas/OrgCodeSettings",
-            "description": "The pw code settings the caller's organization sets. Each key replaces the member's own value for it; a key left out leaves the member's."
+            "description": "The pw code settings the caller's organization sets. Sandbox requirements can only tighten the member's settings. A key left out leaves the member's own value."
           }
         },
         "required": [
           "organizationDisplayName",
           "settings"
         ],
+        "type": "object"
+      },
+      "GetGeneratingReplyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "generating": {
+            "$ref": "#/components/schemas/GeneratingReply"
+          }
+        },
         "type": "object"
       },
       "GetMessageSiblingsBody": {
@@ -28677,6 +29284,297 @@
           "cpu",
           "memory",
           "storage"
+        ],
+        "type": "object"
+      },
+      "KubernetesPwCode": {
+        "additionalProperties": false,
+        "properties": {
+          "agentSandbox": {
+            "$ref": "#/components/schemas/KubernetesPwCodeAgentSandbox"
+          },
+          "agentSandboxRemoved": {
+            "description": "Set when turning pw code off. False when the platform's agent-sandbox stayed because a Sandbox was left; turning pw code off again removes it. Unset when it stayed because pw code is on for the same cluster in another organization, which removes it when it turns pw code off, and when the cluster runs its own agent-sandbox.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "pw code sessions may run on the cluster.",
+            "type": "boolean"
+          },
+          "namespaces": {
+            "description": "The namespaces sessions run in.",
+            "items": {
+              "$ref": "#/components/schemas/KubernetesPwCodeNamespace"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "agentSandbox",
+          "namespaces"
+        ],
+        "type": "object"
+      },
+      "KubernetesPwCodeAgentSandbox": {
+        "additionalProperties": false,
+        "properties": {
+          "installedByPlatform": {
+            "description": "The platform installed agent-sandbox; otherwise the cluster runs its own.",
+            "type": "boolean"
+          },
+          "reachable": {
+            "description": "The platform reached the cluster to check on agent-sandbox or, turning pw code off, to delete its sessions and what the platform installed. False after turning off means all of it stayed; turning pw code off again removes it.",
+            "type": "boolean"
+          },
+          "ready": {
+            "description": "The cluster serves Sandboxes, and the platform's agent-sandbox controller runs.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The agent-sandbox release the platform installed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installedByPlatform",
+          "reachable",
+          "ready"
+        ],
+        "type": "object"
+      },
+      "KubernetesPwCodeNamespace": {
+        "additionalProperties": false,
+        "properties": {
+          "egressCidrs": {
+            "description": "The address ranges sessions may reach, in place of the internet. Set it when the platform, or anything a session needs, has a private address.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "idleMinutes": {
+            "description": "How long a session stays up with nothing running before it stops.",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 5,
+            "type": "integer"
+          },
+          "image": {
+            "description": "The image a session's agent runs in: any image with a shell and git, such as a group's build image.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "name": {
+            "description": "The namespace.",
+            "type": "string"
+          },
+          "permissionCeiling": {
+            "description": "The widest permission mode a session may run in.",
+            "enum": [
+              "read-only",
+              "accept-edits",
+              "auto",
+              "bypass-permissions",
+              "plan"
+            ],
+            "type": "string"
+          },
+          "retentionDays": {
+            "description": "How long a stopped session, and its volume, is kept.",
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "runtimeClass": {
+            "description": "A runtime class that sandboxes the kernel, such as gVisor or Kata; the node's runtime when empty.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "sharedVolumes": {
+            "description": "The namespace's volume claims a user may mount in a session.",
+            "items": {
+              "$ref": "#/components/schemas/KubernetesPwCodeSharedVolume"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sizes": {
+            "description": "The sizes a user may pick from. Requests equal limits.",
+            "items": {
+              "$ref": "#/components/schemas/KubernetesPwCodeSize"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "storageClass": {
+            "description": "The storage class of a session's volume; the cluster's default when empty. It must bind on first use, so a volume lands in a zone a session's pod can run in.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "volumeSize": {
+            "description": "The size of a session's volume, as a Kubernetes quantity.",
+            "examples": [
+              "20Gi"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "KubernetesPwCodeNamespaceSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "egressCidrs": {
+            "description": "The address ranges sessions may reach, in place of the internet. Set it when the platform, or anything a session needs, has a private address.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "idleMinutes": {
+            "description": "How long a session stays up with nothing running before it stops.",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 5,
+            "type": "integer"
+          },
+          "image": {
+            "description": "The image a session's agent runs in: any image with a shell and git, such as a group's build image.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "permissionCeiling": {
+            "description": "The widest permission mode a session may run in.",
+            "enum": [
+              "read-only",
+              "accept-edits",
+              "auto",
+              "bypass-permissions",
+              "plan"
+            ],
+            "type": "string"
+          },
+          "retentionDays": {
+            "description": "How long a stopped session, and its volume, is kept.",
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "runtimeClass": {
+            "description": "A runtime class that sandboxes the kernel, such as gVisor or Kata; the node's runtime when empty.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "sharedVolumes": {
+            "description": "The namespace's volume claims a user may mount in a session.",
+            "items": {
+              "$ref": "#/components/schemas/KubernetesPwCodeSharedVolume"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sizes": {
+            "description": "The sizes a user may pick from. Requests equal limits.",
+            "items": {
+              "$ref": "#/components/schemas/KubernetesPwCodeSize"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "storageClass": {
+            "description": "The storage class of a session's volume; the cluster's default when empty. It must bind on first use, so a volume lands in a zone a session's pod can run in.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "volumeSize": {
+            "description": "The size of a session's volume, as a Kubernetes quantity.",
+            "examples": [
+              "20Gi"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "KubernetesPwCodeSharedVolume": {
+        "additionalProperties": false,
+        "properties": {
+          "claimName": {
+            "description": "A volume claim in the namespace.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "writable": {
+            "description": "Sessions may write to it. A writable shared volume is the one place a session's mistakes reach past its sandbox.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "claimName"
+        ],
+        "type": "object"
+      },
+      "KubernetesPwCodeSize": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "CPU cores a session gets, as a Kubernetes quantity.",
+            "examples": [
+              "2"
+            ],
+            "maxLength": 16,
+            "minLength": 1,
+            "type": "string"
+          },
+          "memory": {
+            "description": "Memory a session gets, as a Kubernetes quantity.",
+            "examples": [
+              "4Gi"
+            ],
+            "maxLength": 16,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "What the user picks the size by.",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "cpu",
+          "memory"
         ],
         "type": "object"
       },
@@ -36183,6 +37081,10 @@
           "includeCoAuthoredBy": {
             "description": "Add pw code's Co-Authored-By trailer to the commits it makes and its attribution line to the pull requests it opens. Replaces each member's own includeCoAuthoredBy setting.",
             "type": "boolean"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/SandboxRequirements",
+            "description": "Sandbox requirements are cumulative: true imposes a restriction; false or omission cannot relax a restriction from another source."
           }
         },
         "type": "object"
@@ -42774,6 +43676,19 @@
         ],
         "type": "object"
       },
+      "PutPwCodeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Turn pw code on or off for the cluster. Turning it off deletes every session's sandbox and what the platform installed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "PutSMTPConfigInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -42992,6 +43907,46 @@
           "volumeAttributesClass",
           "reason",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "PwUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "canary": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "installing",
+              "installed",
+              "needs_admin"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "state"
         ],
         "type": "object"
       },
@@ -44163,6 +45118,9 @@
       "RemotePolicy": {
         "additionalProperties": false,
         "properties": {
+          "managed": {
+            "type": "boolean"
+          },
           "maxPermissionMode": {
             "type": "string"
           },
@@ -46634,6 +47592,71 @@
         ],
         "type": "object"
       },
+      "SandboxRequirements": {
+        "additionalProperties": false,
+        "properties": {
+          "requireFullForWeb": {
+            "description": "Require full sandbox protection for shell commands on web or remote turns.",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "Require full sandbox protection for shell commands in every session.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SandboxSourceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "The branch a repository is cloned from; its default when empty.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "folder": {
+            "description": "The source's folder of the work directory; the repository's or bucket's name when empty. A volume goes in its claim's.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "repository",
+              "bucket",
+              "volume"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "A bucket's name.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "owner": {
+            "description": "A bucket's owner, as in pw://owner/name.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "url": {
+            "description": "A repository's https URL, or a GitHub one's owner/name. The session gets the user's own GitHub token, limited to the sandbox's GitHub repositories, so it can push and open pull requests as the user; all of a sandbox's GitHub repositories belong to one account or organization.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "volume": {
+            "description": "One of the namespace's shared volume claims; only when the sandbox starts.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "writable": {
+            "description": "Write to a bucket or volume, when the user and the namespace allow it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "SavedCostReportFilters": {
         "additionalProperties": false,
         "properties": {
@@ -48967,6 +49990,81 @@
         },
         "required": [
           "kind"
+        ],
+        "type": "object"
+      },
+      "StartSandboxBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allocation": {
+            "description": "Allocation to bill the session to. Required for org provider models.",
+            "type": "string"
+          },
+          "cluster": {
+            "description": "Name of a Kubernetes cluster of your organization with pw code on.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "effort": {
+            "description": "Reasoning effort; the sandbox's default is used when empty.",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "Model id from your organization's AI providers, as owner:provider/model-name. A prompt needs one: a sandbox has no default model, and no Claude Code subscription sign-in for a Claude Code model.",
+            "type": "string"
+          },
+          "name": {
+            "description": "What to call the sandbox; the namespace's name when empty.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "namespace": {
+            "description": "One of the namespaces list-agent-sandbox-targets lists for the cluster.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "permissionMode": {
+            "description": "Authority the session runs with, clamped to the namespace's permission ceiling.",
+            "enum": [
+              "",
+              "read-only",
+              "accept-edits",
+              "auto",
+              "bypass-permissions"
+            ],
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Starts a session with this first turn as soon as the sandbox runs. Without one the sandbox runs with no session, and one is started in it as on any machine.",
+            "type": "string"
+          },
+          "size": {
+            "description": "One of the namespace's sizes; its first when empty.",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Repositories, buckets and shared volumes to put in the work directory before the session starts. With one repository and nothing else, the session works in its folder.",
+            "items": {
+              "$ref": "#/components/schemas/SandboxSourceBody"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "cluster",
+          "namespace"
         ],
         "type": "object"
       },
@@ -63242,7 +64340,7 @@
     },
     "/api/aichat/conversations/{conversationId}/attachments": {
       "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nList all attachments for a conversation.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nList all attachments for a conversation. Requires access to the conversation.",
         "operationId": "listAIChatAttachments",
         "parameters": [
           {
@@ -63444,7 +64542,7 @@
         ]
       },
       "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nDownload an attachment file.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nDownload an attachment file. The attachment must belong to the conversation and the caller must have access to the conversation.",
         "operationId": "downloadAIChatAttachment",
         "parameters": [
           {
@@ -63912,6 +65010,87 @@
           }
         },
         "summary": "Update conversation",
+        "tags": [
+          "AI Chat"
+        ]
+      }
+    },
+    "/api/aichat/conversations/{id}/generating": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nGet the reply a conversation is generating so far, or null when none is. Lighter than getting the whole conversation, for following a reply while it is written.",
+        "operationId": "getAIChatGeneratingReply",
+        "parameters": [
+          {
+            "description": "Conversation ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Conversation ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetGeneratingReplyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get generating reply",
+        "tags": [
+          "AI Chat"
+        ]
+      }
+    },
+    "/api/aichat/conversations/{id}/stop": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nStop the reply a conversation is generating, after it saves what it has written so far. A reply requested with X-Keep-Running keeps generating when its client disconnects, so this is how it stops.",
+        "operationId": "stopAIChatReply",
+        "parameters": [
+          {
+            "description": "Conversation ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Conversation ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop reply",
         "tags": [
           "AI Chat"
         ]
@@ -66653,6 +67832,61 @@
         "x-internal": true
       }
     },
+    "/api/code/machines/{machine}/sessions/{id}/diff": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns what /diff shows in the session: the files its turns changed, each turn's changes, newest first, and git's uncommitted changes in its workspace. Opens the session first when the machine isn't running it, as a command does.",
+        "operationId": "get-agent-session-diff",
+        "parameters": [
+          {
+            "description": "Machine id from the machines list.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "Machine id from the machines list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id as the daemon reports it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Session id as the daemon reports it.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWorkspaceDiff"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the changes a pw code session made",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
     "/api/code/machines/{machine}/sessions/{id}/direction": {
       "post": {
         "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nHands text to the turn in flight, which the model reads at its next step rather than after the turn ends, the way typing into a busy pw code terminal does. Not delivered means no turn was running to take it; send it as a message instead.",
@@ -68853,6 +70087,363 @@
           }
         },
         "summary": "Move a pw code session out of its worktree",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandbox-targets": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nLists your organization's Kubernetes clusters with pw code on, each with the namespaces it lets you run sessions in: the ones an organization admin added to pw code where the cluster's own access control lets you create Sandboxes.",
+        "operationId": "list-agent-sandbox-targets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxTargets"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List where you can start a pw code session in a sandbox",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandboxes": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nCreates a sandbox for a new session in a namespace of one of your organization's Kubernetes clusters, as you, and answers with it as a machine once the cluster takes it. The sandbox then starts in the background: get-agent-sandbox shows how far it is, and once its daemon answers, the session is created with the prompt and the machine lists it.",
+        "operationId": "start-agent-sandbox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSandboxBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMachine"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a pw code session in a sandbox",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandboxes/{machine}": {
+      "delete": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nDeletes the sandbox with its pod, its volume and every session in it.",
+        "operationId": "delete-agent-sandbox",
+        "parameters": [
+          {
+            "description": "The session sandbox's machine id.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "The session sandbox's machine id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a pw code session sandbox",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      },
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns the sandbox as a machine, with how far its pod is from running its daemon as the cluster reports it: being scheduled, with the scheduler's reason when no node fits, pulling images, starting, running, or failed, with Kubernetes' reason.",
+        "operationId": "get-agent-sandbox",
+        "parameters": [
+          {
+            "description": "The session sandbox's machine id.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "The session sandbox's machine id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a pw code session sandbox and how far it is from running",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandboxes/{machine}/resume": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRuns the sandbox's pod again on its volume, with the namespace's current settings, so its sessions continue where they left off. It also retries a start that failed.",
+        "operationId": "resume-agent-sandbox",
+        "parameters": [
+          {
+            "description": "The session sandbox's machine id.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "The session sandbox's machine id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMachine"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a stopped pw code session sandbox again",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandboxes/{machine}/sources": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nAdds repositories and buckets to a running sandbox's work directory, and answers once they're in. A repository is cloned onto the branch pw-code/\u003csandbox id\u003e; for a GitHub one, the sandbox gets the user's own GitHub token, limited by GitHub to the sandbox's repositories, so the session can push and open pull requests as the user. A bucket's credential, as the user's access allows, lets pw buckets in the sandbox reach it. A repository that doesn't clone, or a bucket the user can't reach, is listed with why.",
+        "operationId": "add-agent-sandbox-sources",
+        "parameters": [
+          {
+            "description": "The session sandbox's machine id.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "The session sandbox's machine id.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSourcesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMachine"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add repositories and buckets to a pw code session sandbox",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandboxes/{machine}/sources/{source}": {
+      "delete": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nTakes a source off the sandbox and its credential out of the pod. Its files stay in the work directory; a shared volume stays mounted until the sandbox next starts.",
+        "operationId": "remove-agent-sandbox-source",
+        "parameters": [
+          {
+            "description": "The session sandbox's machine id.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "The session sandbox's machine id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The source's id.",
+            "in": "path",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "description": "The source's id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMachine"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a source from a pw code session sandbox",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/sandboxes/{machine}/stop": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nDeletes the sandbox's pod and keeps its volume, ending any running turn. The machine lists the sessions it had while it's stopped. It's deleted, with its volume and sessions, when the namespace's retention ends, unless it starts again first.",
+        "operationId": "stop-agent-sandbox",
+        "parameters": [
+          {
+            "description": "The session sandbox's machine id.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "The session sandbox's machine id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMachine"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop a pw code session sandbox",
         "tags": [
           "Agents"
         ],
@@ -76270,6 +77861,15 @@
               "description": "Comma-separated platform tool names whose successful results the client displays as rich UI. The assistant summarizes these results without repeating their rows.",
               "type": "string"
             }
+          },
+          {
+            "description": "With a persisted conversation, keep generating and saving the reply when the client disconnects (true/false). Stop it with stopAIChatReply.",
+            "in": "header",
+            "name": "X-Keep-Running",
+            "schema": {
+              "description": "With a persisted conversation, keep generating and saving the reply when the client disconnects (true/false). Stop it with stopAIChatReply.",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -76394,6 +77994,15 @@
             "name": "X-Allocation",
             "schema": {
               "description": "Budget allocation name for org provider requests",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With a persisted conversation, keep generating and saving the reply when the client disconnects (true/false). Stop it with stopAIChatReply.",
+            "in": "header",
+            "name": "X-Keep-Running",
+            "schema": {
+              "description": "With a persisted conversation, keep generating and saving the reply when the client disconnects (true/false). Stop it with stopAIChatReply.",
               "type": "string"
             }
           }
@@ -88717,6 +90326,278 @@
           }
         },
         "summary": "List Kubernetes persistent volumes",
+        "tags": [
+          "Kubernetes"
+        ]
+      }
+    },
+    "/api/organizations/{organization}/kubernetes/{infraName}/pw-code": {
+      "get": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns whether pw code sessions may run on a Kubernetes cluster, the namespaces they run in and how, and, while pw code is on, whether agent-sandbox is ready. Organization admins only.",
+        "operationId": "get-kubernetes-pw-code",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the Kubernetes cluster.",
+            "in": "path",
+            "name": "infraName",
+            "required": true,
+            "schema": {
+              "description": "Name of the Kubernetes cluster.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KubernetesPwCode"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get pw code on a cluster",
+        "tags": [
+          "Kubernetes"
+        ]
+      },
+      "put": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nTurning pw code on installs agent-sandbox where the cluster has none, adds Sandboxes to the built-in edit and admin roles, and sets up the cluster's pw code namespaces. Turning it off deletes every session's sandbox and removes what the platform installed. Organization admins only.",
+        "operationId": "update-kubernetes-pw-code",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the Kubernetes cluster.",
+            "in": "path",
+            "name": "infraName",
+            "required": true,
+            "schema": {
+              "description": "Name of the Kubernetes cluster.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutPwCodeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KubernetesPwCode"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn pw code on or off for a cluster",
+        "tags": [
+          "Kubernetes"
+        ]
+      }
+    },
+    "/api/organizations/{organization}/kubernetes/{infraName}/pw-code/namespaces/{namespace}": {
+      "delete": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRemoves a namespace from pw code, deleting every session's sandbox there. Organization admins only.",
+        "operationId": "delete-kubernetes-pw-code-namespace",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the Kubernetes cluster.",
+            "in": "path",
+            "name": "infraName",
+            "required": true,
+            "schema": {
+              "description": "Name of the Kubernetes cluster.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A namespace on the cluster.",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "description": "A namespace on the cluster.",
+              "maxLength": 63,
+              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KubernetesPwCode"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop pw code sessions running in a namespace",
+        "tags": [
+          "Kubernetes"
+        ]
+      },
+      "put": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nAdds a namespace to pw code, or changes how sessions run there: their image, sizes, volume, runtime class, shared volumes, permission ceiling, egress, idle limit and retention. Organization admins only.",
+        "operationId": "update-kubernetes-pw-code-namespace",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the Kubernetes cluster.",
+            "in": "path",
+            "name": "infraName",
+            "required": true,
+            "schema": {
+              "description": "Name of the Kubernetes cluster.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A namespace on the cluster.",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "description": "A namespace on the cluster.",
+              "maxLength": 63,
+              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KubernetesPwCodeNamespaceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KubernetesPwCode"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set how pw code sessions run in a namespace",
         "tags": [
           "Kubernetes"
         ]
