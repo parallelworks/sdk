@@ -2248,6 +2248,90 @@
         ],
         "type": "object"
       },
+      "AgentHistoryEarlier": {
+        "additionalProperties": false,
+        "properties": {
+          "imageSeq": {
+            "description": "The highest N of an [Image #N] placeholder a user message before the tail names. Number a new image past it and past any the tail names, or it replaces that image on the machine.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "prompt": {
+            "description": "The prompt the turn the tail begins in answers, when it comes before the tail: the last prompt before historyStart, unless a turn ended after it. A subagent's turn answers what the main session sent it.",
+            "type": "string"
+          },
+          "prompts": {
+            "description": "The last prompts typed before the tail, oldest first, for the composer to recall: at most 100 of them, and 100,000 characters as JavaScript counts them. Neither what the main session sent a subagent nor a scheduled task's prompt.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "todoArgs": {
+            "description": "The arguments of the last TodoWrite call before the tail whose arguments carry a task list, when no call in the tail's history does: the task list the history leaves pinned.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AgentHistoryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The page, oldest first: the history from start up to the before it was asked with.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "prefix": {
+            "description": "The name of the history before start. Send it as prefix, with start as before, for the page before this one.",
+            "type": "string"
+          },
+          "start": {
+            "description": "Where items begin in the session's whole history; 0 once the page reaches its start.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "start",
+          "prefix"
+        ],
+        "type": "object"
+      },
+      "AgentHistorySearch": {
+        "additionalProperties": false,
+        "properties": {
+          "matches": {
+            "description": "The index in the session's whole history of each item that matched, ascending: at most 5,000, the nearest the end. Read the pages that hold them to show them.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "truncated": {
+            "description": "Items before the first of matches matched too, and were left out.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "matches",
+          "truncated"
+        ],
+        "type": "object"
+      },
       "AgentImageBody": {
         "additionalProperties": false,
         "properties": {
@@ -3169,6 +3253,9 @@
           },
           "workspace": {
             "type": "string"
+          },
+          "worktree": {
+            "type": "string"
           }
         },
         "required": [
@@ -3247,6 +3334,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "earlier": {
+            "$ref": "#/components/schemas/AgentHistoryEarlier",
+            "description": "On the tail of a transcript read with older=omit, what the history before historyStart holds that a reader of the tail shows. Absent when nothing comes before the tail."
+          },
           "effort": {
             "type": "string"
           },
@@ -3265,8 +3356,12 @@
               "null"
             ]
           },
+          "historyPrefix": {
+            "description": "On the tail of a transcript read with older=omit, the name of the history before historyStart, which only a rewrite of it changes. Send it as prefix, with historyStart as before, to read the page before the tail or to search the history. Absent when the machine's pw predates reading a transcript a page at a time, which then sends older whole.",
+            "type": "string"
+          },
           "historyStart": {
-            "description": "Where history begins in the session's whole history: on the tail of a transcript, how many items older holds. Absent when history is the whole of it.",
+            "description": "Where history begins in the session's whole history: on the tail of a transcript, how many items come before it. Absent when history is the whole of it.",
             "format": "int64",
             "type": "integer"
           },
@@ -3364,6 +3459,9 @@
           },
           "workspaceUntrusted": {
             "type": "boolean"
+          },
+          "worktree": {
+            "type": "string"
           }
         },
         "required": [
@@ -3463,7 +3561,7 @@
             "type": "string"
           },
           "commitCount": {
-            "description": "How many commits on the worktree's branch since it was made removing it would delete.",
+            "description": "How many commits removing the worktree would delete: those on its branch that no other branch, tag or remote has.",
             "format": "int64",
             "type": "integer"
           },
@@ -3744,7 +3842,7 @@
         "additionalProperties": false,
         "properties": {
           "older": {
-            "description": "The history before the tail's, oldest first. The whole history is older followed by tail.history.",
+            "description": "The history before the tail's, oldest first. The whole history is older followed by tail.history. Empty when read with older=omit from a machine that answers so, whose tail then carries historyPrefix.",
             "items": {
               "$ref": "#/components/schemas/HistoryItem"
             },
@@ -21404,11 +21502,12 @@
             "type": "boolean"
           },
           "capabilities": {
-            "description": "Features the cluster's connected agent supports, such as files and files-write. Absent when no agent is connected.",
+            "description": "Features the cluster's connected agent supports, such as files, files-write and files-delete. Absent when no agent is connected.",
             "items": {
               "enum": [
                 "files",
-                "files-write"
+                "files-write",
+                "files-delete"
               ],
               "type": "string"
             },
@@ -27889,12 +27988,39 @@
             ],
             "type": "string"
           },
+          "attachedStorages": {
+            "description": "Storages to mount on the Instance once it boots.",
+            "items": {
+              "description": "A filesystem to mount on the cluster; the shape is selected by the kind discriminator.",
+              "discriminator": {
+                "mapping": {
+                  "nfs": "#/components/schemas/PutNfsAttachedStorage",
+                  "storage": "#/components/schemas/PutPlatformAttachedStorage"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PutPlatformAttachedStorage"
+                },
+                {
+                  "$ref": "#/components/schemas/PutNfsAttachedStorage"
+                }
+              ],
+              "title": "AttachedStorageWrite"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "capabilities": {
-            "description": "Features the instance's connected agent supports, such as files and files-write. Absent when no agent is connected.",
+            "description": "Features the instance's connected agent supports, such as files, files-write and files-delete. Absent when no agent is connected.",
             "items": {
               "enum": [
                 "files",
-                "files-write"
+                "files-write",
+                "files-delete"
               ],
               "type": "string"
             },
@@ -35397,6 +35523,9 @@
           "method": {
             "type": "string"
           },
+          "needsReconnect": {
+            "type": "boolean"
+          },
           "tokensAllowed": {
             "type": "boolean"
           },
@@ -38478,7 +38607,7 @@
             "type": "string"
           },
           "hostname": {
-            "description": "Instance hostname",
+            "description": "Instance hostname. Ignored: the instance is the one the agent token belongs to.",
             "type": "string"
           },
           "status": {
@@ -38489,9 +38618,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "hostname"
-        ],
         "type": "object"
       },
       "PatchModelConfigInputBody": {
@@ -39626,11 +39752,11 @@
             "type": "boolean"
           },
           "stuckRunSweeperDryRun": {
-            "description": "Whether the stuck-run sweeper only reports the runs it would end, in its job log on Background jobs (queue ingress-sweep-kept), and ends none. It wins over stuckRunSweeperEnabled. Off by default.",
+            "description": "Whether the stuck-run sweeper only reports the runs it would end, in its job log on Background jobs (queue ingress-sweep-kept), and ends none. Only one of stuckRunSweeperEnabled and stuckRunSweeperDryRun is on at a time. Off by default.",
             "type": "boolean"
           },
           "stuckRunSweeperEnabled": {
-            "description": "Whether the stuck-run sweeper is enabled. When on, workflow runs whose executor stops sending heartbeats are automatically finalized. On by default; turn it off only if a deployment cannot keep executor heartbeats flowing.",
+            "description": "Whether the stuck-run sweeper is enabled. When on, workflow runs whose executor stops sending heartbeats are automatically finalized. On by default; turn it off only if a deployment cannot keep executor heartbeats flowing. Off while stuckRunSweeperDryRun is on.",
             "type": "boolean"
           },
           "termsAndConditions": {
@@ -52233,11 +52359,11 @@
             "type": "boolean"
           },
           "stuckRunSweeperDryRun": {
-            "description": "Whether the stuck-run sweeper only reports the runs it would end.",
+            "description": "Whether the stuck-run sweeper only reports the runs it would end. Turning it on turns stuckRunSweeperEnabled off.",
             "type": "boolean"
           },
           "stuckRunSweeperEnabled": {
-            "description": "Whether the stuck-run sweeper is enabled.",
+            "description": "Whether the stuck-run sweeper is enabled. Turning it on turns stuckRunSweeperDryRun off.",
             "type": "boolean"
           },
           "termsAndConditions": {
@@ -64079,7 +64205,7 @@
         ]
       },
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nUpload a file attachment without a conversation. Use for new chat creation.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nUpload a file attachment without a conversation. Use for new chat creation. It is deleted after 48 hours unless a message is sent with it.",
         "operationId": "uploadStandaloneAIChatAttachment",
         "requestBody": {
           "content": {
@@ -64417,7 +64543,7 @@
         ]
       },
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nUpload a file attachment. Max 25MB for regular files, 100MB for documents.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nUpload a file attachment. Max 25MB for regular files, 100MB for documents. Without a messageId, it is deleted after 48 hours unless a message is sent with it.",
         "operationId": "uploadAIChatAttachment",
         "parameters": [
           {
@@ -68325,6 +68451,113 @@
         "x-internal": true
       }
     },
+    "/api/code/machines/{machine}/sessions/{id}/history": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns the page of a session's history before where the history you hold begins, which a transcript read with older=omit begins at its tail. Answers 409 with agents_history_changed when the history before that was rewritten since, as by a rewind: read the transcript's end again.",
+        "operationId": "get-agent-session-history",
+        "parameters": [
+          {
+            "description": "Machine id from the machines list.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "Machine id from the machines list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id as the daemon reports it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Session id as the daemon reports it.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where the history you hold begins: the historyStart of a transcript's tail read with older=omit, or the start of the last page read.",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "required": true,
+            "schema": {
+              "description": "Where the history you hold begins: the historyStart of a transcript's tail read with older=omit, or the start of the last page read.",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The name that came with before: the tail's historyPrefix, or the last page's prefix. While the history before it is as it was, the page is read even though the session has grown since.",
+            "explode": false,
+            "in": "query",
+            "name": "prefix",
+            "required": true,
+            "schema": {
+              "description": "The name that came with before: the tail's historyPrefix, or the last page's prefix. While the history before it is as it was, the page is read even though the session has grown since.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most how many items the page holds. It holds at most 512 KiB of them too, and one at least, and is longer only when no item within reach starts cleanly: a tool result is never parted from its call.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 400,
+              "description": "At most how many items the page holds. It holds at most 512 KiB of them too, and one at least, and is longer only when no item within reach starts cleanly: a tool result is never parted from its call.",
+              "format": "int64",
+              "maximum": 400,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Set to refs, each image in the page that has a ref comes with empty data, as in a transcript read so.",
+            "explode": false,
+            "in": "query",
+            "name": "previews",
+            "schema": {
+              "description": "Set to refs, each image in the page that has a ref comes with empty data, as in a transcript read so.",
+              "enum": [
+                "refs"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHistoryPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a page of a pw code session's history",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
     "/api/code/machines/{machine}/sessions/{id}/images": {
       "post": {
         "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nSaves an image on the machine for a message to carry, as pasting one into the pw code terminal does. Send the path it answers with in the message's images, and name the image in the text by its [Image #N] placeholder.",
@@ -69106,6 +69339,99 @@
           }
         },
         "summary": "Rename a pw code session",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/machines/{machine}/sessions/{id}/search": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns which items of a session's whole history hold a text, so a reader of its end reads only the pages that do. Answers 409 with agents_history_changed when the history before where yours begins was rewritten since.",
+        "operationId": "search-agent-session-history",
+        "parameters": [
+          {
+            "description": "Machine id from the machines list.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "Machine id from the machines list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id as the daemon reports it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Session id as the daemon reports it.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The text to find, in any case as Unicode's simple case folding matches it. It is looked for in what a reader sees of each item: its text, a tool's name, the string values of a call's arguments, a plan, a paste and a decision on a call; not in images or start lines.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "The text to find, in any case as Unicode's simple case folding matches it. It is looked for in what a reader sees of each item: its text, a tool's name, the string values of a call's arguments, a plan, a paste and a decision on a call; not in images or start lines.",
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where the history you hold begins, as for a page: 0 with the prefix of no history searches any session.",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "required": true,
+            "schema": {
+              "description": "Where the history you hold begins, as for a page: 0 with the prefix of no history searches any session.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The name that came with before, as for a page.",
+            "explode": false,
+            "in": "query",
+            "name": "prefix",
+            "required": true,
+            "schema": {
+              "description": "The name that came with before, as for a page.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHistorySearch"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search a pw code session's history",
         "tags": [
           "Agents"
         ],
@@ -69918,6 +70244,32 @@
               "description": "About how many history items the tail holds. It is longer when no item that near the end starts cleanly: a tool result is never parted from its call.",
               "format": "int64",
               "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Set to omit, the answer leaves older empty and its tail carries historyPrefix and earlier: read the history before the tail a page at a time from get-agent-session-history. A machine whose pw predates it sends older whole, with no historyPrefix.",
+            "explode": false,
+            "in": "query",
+            "name": "older",
+            "schema": {
+              "default": "all",
+              "description": "Set to omit, the answer leaves older empty and its tail carries historyPrefix and earlier: read the history before the tail a page at a time from get-agent-session-history. A machine whose pw predates it sends older whole, with no historyPrefix.",
+              "enum": [
+                "all",
+                "omit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "With older=omit, where the history you hold from an earlier read begins, such as that read's historyStart. The tail starts there, so it meets what you hold, when that is a clean start no more than twice tail items before where the tail would start; otherwise it starts where it would.",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "With older=omit, where the history you hold from an earlier read begins, such as that read's historyStart. The tail starts there, so it meets what you hold, when that is a clean start no more than twice tail items before where the tail would start; otherwise it starts where it would.",
+              "format": "int64",
               "type": "integer"
             }
           },
@@ -76065,6 +76417,15 @@
               "description": "Filter notifications by read status.",
               "type": "boolean"
             }
+          },
+          {
+            "description": "The ETag of a list you hold. While it has not changed, the answer is 304 with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "The ETag of a list you hold. While it has not changed, the answer is 304 with no body.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -76082,7 +76443,20 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "description": "Names this list. Send it back as If-None-Match with the next request.",
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -116540,32 +116914,6 @@
         ]
       }
     },
-    "/api/ping": {
-      "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nPing the platform, indicating that the user is on the web page.",
-        "operationId": "ping-handler",
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Ping platform",
-        "tags": [
-          "User Settings"
-        ],
-        "x-internal": true
-      }
-    },
     "/api/platform/clouds/{csp}/regions/{region}/images/{name}/arch/{arch}": {
       "delete": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nDelete image by name, csp, and region.",
@@ -123568,6 +123916,31 @@
           }
         },
         "summary": "Get user workspace bootstrap script",
+        "tags": [
+          "User Workspaces"
+        ]
+      }
+    },
+    "/api/user-workspace/start": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nStarts the currently authenticated user's workspace if it has stopped, and leaves one that is running or still starting alone. The web app asks from each visible tab, so a workspace the idle scale-down stopped comes back when its user returns.",
+        "operationId": "start-user-workspace",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start user workspace",
         "tags": [
           "User Workspaces"
         ]

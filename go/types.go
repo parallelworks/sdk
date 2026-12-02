@@ -842,6 +842,33 @@ type AgentGoalResult struct {
 	Turns *int64 `json:"turns,omitempty"`
 }
 
+type AgentHistoryEarlier struct {
+	// The highest N of an [Image #N] placeholder a user message before the tail names. Number a new image past it and past any the tail names, or it replaces that image on the machine.
+	ImageSeq *int64 `json:"imageSeq,omitempty"`
+	// The prompt the turn the tail begins in answers, when it comes before the tail: the last prompt before historyStart, unless a turn ended after it. A subagent's turn answers what the main session sent it.
+	Prompt *string `json:"prompt,omitempty"`
+	// The last prompts typed before the tail, oldest first, for the composer to recall: at most 100 of them, and 100,000 characters as JavaScript counts them. Neither what the main session sent a subagent nor a scheduled task's prompt.
+	Prompts []string `json:"prompts,omitempty"`
+	// The arguments of the last TodoWrite call before the tail whose arguments carry a task list, when no call in the tail's history does: the task list the history leaves pinned.
+	TodoArgs *string `json:"todoArgs,omitempty"`
+}
+
+type AgentHistoryPage struct {
+	// The page, oldest first: the history from start up to the before it was asked with.
+	Items []HistoryItem `json:"items"`
+	// The name of the history before start. Send it as prefix, with start as before, for the page before this one.
+	Prefix string `json:"prefix"`
+	// Where items begin in the session's whole history; 0 once the page reaches its start.
+	Start int64 `json:"start"`
+}
+
+type AgentHistorySearch struct {
+	// The index in the session's whole history of each item that matched, ascending: at most 5,000, the nearest the end. Read the pages that hold them to show them.
+	Matches []int64 `json:"matches"`
+	// Items before the first of matches matched too, and were left out.
+	Truncated bool `json:"truncated"`
+}
+
 type AgentImageBody struct {
 	// The image, base64. Up to 6MiB.
 	Data string `json:"data"`
@@ -1116,6 +1143,7 @@ type AgentSession struct {
 	UsageLimitResumeAt   *time.Time        `json:"usageLimitResumeAt,omitempty"`
 	WaitingForUsageLimit *bool             `json:"waitingForUsageLimit,omitempty"`
 	Workspace            string            `json:"workspace"`
+	Worktree             *string           `json:"worktree,omitempty"`
 }
 
 type AgentSessionCleared struct {
@@ -1124,20 +1152,23 @@ type AgentSessionCleared struct {
 }
 
 type AgentSessionDetail struct {
-	AddDirs       []AddedDirectory   `json:"addDirs,omitempty"`
-	Allocation    *string            `json:"allocation,omitempty"`
-	AllowedDirs   []AllowedDirectory `json:"allowedDirs,omitempty"`
-	Approvals     []ApprovalRequest  `json:"approvals,omitempty"`
-	ArchivedAt    *time.Time         `json:"archivedAt,omitempty"`
-	AutoName      *string            `json:"autoName,omitempty"`
-	Branch        *string            `json:"branch,omitempty"`
-	ClaudeAccount *string            `json:"claudeAccount,omitempty"`
-	CreatedAt     time.Time          `json:"createdAt"`
-	Effort        *string            `json:"effort,omitempty"`
-	Goal          *GoalStatus        `json:"goal,omitempty"`
-	Group         *string            `json:"group,omitempty"`
-	History       []HistoryItem      `json:"history"`
-	// Where history begins in the session's whole history: on the tail of a transcript, how many items older holds. Absent when history is the whole of it.
+	AddDirs       []AddedDirectory     `json:"addDirs,omitempty"`
+	Allocation    *string              `json:"allocation,omitempty"`
+	AllowedDirs   []AllowedDirectory   `json:"allowedDirs,omitempty"`
+	Approvals     []ApprovalRequest    `json:"approvals,omitempty"`
+	ArchivedAt    *time.Time           `json:"archivedAt,omitempty"`
+	AutoName      *string              `json:"autoName,omitempty"`
+	Branch        *string              `json:"branch,omitempty"`
+	ClaudeAccount *string              `json:"claudeAccount,omitempty"`
+	CreatedAt     time.Time            `json:"createdAt"`
+	Earlier       *AgentHistoryEarlier `json:"earlier,omitempty"`
+	Effort        *string              `json:"effort,omitempty"`
+	Goal          *GoalStatus          `json:"goal,omitempty"`
+	Group         *string              `json:"group,omitempty"`
+	History       []HistoryItem        `json:"history"`
+	// On the tail of a transcript read with older=omit, the name of the history before historyStart, which only a rewrite of it changes. Send it as prefix, with historyStart as before, to read the page before the tail or to search the history. Absent when the machine's pw predates reading a transcript a page at a time, which then sends older whole.
+	HistoryPrefix *string `json:"historyPrefix,omitempty"`
+	// Where history begins in the session's whole history: on the tail of a transcript, how many items come before it. Absent when history is the whole of it.
 	HistoryStart         *int64            `json:"historyStart,omitempty"`
 	ID                   string            `json:"id"`
 	InputTokens          *int64            `json:"inputTokens,omitempty"`
@@ -1163,6 +1194,7 @@ type AgentSessionDetail struct {
 	WaitingForUsageLimit *bool             `json:"waitingForUsageLimit,omitempty"`
 	Workspace            string            `json:"workspace"`
 	WorkspaceUntrusted   *bool             `json:"workspaceUntrusted,omitempty"`
+	Worktree             *string           `json:"worktree,omitempty"`
 }
 
 type AgentSessionForked struct {
@@ -1192,7 +1224,7 @@ type AgentSessionSettingsBody struct {
 type AgentSessionWorktree struct {
 	// The branch git made for the worktree.
 	Branch *string `json:"branch,omitempty"`
-	// How many commits on the worktree's branch since it was made removing it would delete.
+	// How many commits removing the worktree would delete: those on its branch that no other branch, tag or remote has.
 	CommitCount *int64 `json:"commitCount,omitempty"`
 	// The first of those commits, as git log --oneline lists them.
 	Commits []string `json:"commits,omitempty"`
@@ -1277,7 +1309,7 @@ type AgentSubagents struct {
 }
 
 type AgentTranscript struct {
-	// The history before the tail's, oldest first. The whole history is older followed by tail.history.
+	// The history before the tail's, oldest first. The whole history is older followed by tail.history. Empty when read with older=omit from a machine that answers so, whose tail then carries historyPrefix.
 	Older []HistoryItem      `json:"older"`
 	Tail  AgentSessionDetail `json:"tail"`
 }
@@ -7095,7 +7127,7 @@ type GeneralCluster struct {
 	AllocationThreshold *CrossedThreshold `json:"allocationThreshold,omitempty"`
 	// Whether the requesting user may change this cluster's configuration.
 	CanEdit *bool `json:"canEdit,omitempty"`
-	// Features the cluster's connected agent supports, such as files and files-write. Absent when no agent is connected.
+	// Features the cluster's connected agent supports, such as files, files-write and files-delete. Absent when no agent is connected.
 	Capabilities []string `json:"capabilities,omitempty"`
 	// The SSH connection string for the resource.
 	ConnectionString *string `json:"connectionString,omitempty"`
@@ -9504,7 +9536,9 @@ type InstallationResponse struct {
 type Instance struct {
 	// The architecture of the Instance.
 	Architecture *string `json:"architecture,omitempty"`
-	// Features the instance's connected agent supports, such as files and files-write. Absent when no agent is connected.
+	// Storages to mount on the Instance once it boots.
+	AttachedStorages []AttachedStorageWrite `json:"attachedStorages,omitempty"`
+	// Features the instance's connected agent supports, such as files, files-write and files-delete. Absent when no agent is connected.
 	Capabilities []string `json:"capabilities,omitempty"`
 	// When the Instance was created and first provisioned (RFC 3339).
 	CreatedAt *time.Time `json:"createdAt,omitempty"`
@@ -11710,12 +11744,13 @@ type NotificationSettings struct {
 }
 
 type OauthStatusResponse struct {
-	AppConfigured bool       `json:"appConfigured"`
-	AppSlug       *string    `json:"appSlug,omitempty"`
-	ConnectedAt   *time.Time `json:"connectedAt,omitempty"`
-	Method        *string    `json:"method,omitempty"`
-	TokensAllowed bool       `json:"tokensAllowed"`
-	Username      *string    `json:"username,omitempty"`
+	AppConfigured  bool       `json:"appConfigured"`
+	AppSlug        *string    `json:"appSlug,omitempty"`
+	ConnectedAt    *time.Time `json:"connectedAt,omitempty"`
+	Method         *string    `json:"method,omitempty"`
+	NeedsReconnect *bool      `json:"needsReconnect,omitempty"`
+	TokensAllowed  bool       `json:"tokensAllowed"`
+	Username       *string    `json:"username,omitempty"`
 }
 
 type Oidc struct {
@@ -12637,8 +12672,8 @@ type PatchInstanceStatusBody struct {
 	CspID *string `json:"cspId,omitempty"`
 	// Error message if status is 'failed'.
 	ErrorMsg *string `json:"errorMsg,omitempty"`
-	// Instance hostname
-	Hostname string `json:"hostname"`
+	// Instance hostname. Ignored: the instance is the one the agent token belongs to.
+	Hostname *string `json:"hostname,omitempty"`
 	// Desired status to set for the instance.
 	Status *string `json:"status,omitempty"`
 }
@@ -13030,9 +13065,9 @@ type PlatformSettingsAdmin struct {
 	SSHHostKeyVerification string `json:"sshHostKeyVerification"`
 	// Whether to advertise resumable SSH sessions, letting tunneled connections to supporting agents survive tunnel drops and ingress restarts. Off by default; turning it off takes effect at once: new connections are no longer resumable.
 	SSHResumeEnabled bool `json:"sshResumeEnabled"`
-	// Whether the stuck-run sweeper only reports the runs it would end, in its job log on Background jobs (queue ingress-sweep-kept), and ends none. It wins over stuckRunSweeperEnabled. Off by default.
+	// Whether the stuck-run sweeper only reports the runs it would end, in its job log on Background jobs (queue ingress-sweep-kept), and ends none. Only one of stuckRunSweeperEnabled and stuckRunSweeperDryRun is on at a time. Off by default.
 	StuckRunSweeperDryRun bool `json:"stuckRunSweeperDryRun"`
-	// Whether the stuck-run sweeper is enabled. When on, workflow runs whose executor stops sending heartbeats are automatically finalized. On by default; turn it off only if a deployment cannot keep executor heartbeats flowing.
+	// Whether the stuck-run sweeper is enabled. When on, workflow runs whose executor stops sending heartbeats are automatically finalized. On by default; turn it off only if a deployment cannot keep executor heartbeats flowing. Off while stuckRunSweeperDryRun is on.
 	StuckRunSweeperEnabled bool `json:"stuckRunSweeperEnabled"`
 	// Markdown Terms & Conditions shown to new users during onboarding. Empty disables the prompt.
 	TermsAndConditions *string `json:"termsAndConditions,omitempty"`
@@ -17196,9 +17231,9 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	SSHHostKeyVerification *string `json:"sshHostKeyVerification,omitempty"`
 	// Whether to advertise resumable SSH sessions to clients.
 	SSHResumeEnabled *bool `json:"sshResumeEnabled,omitempty"`
-	// Whether the stuck-run sweeper only reports the runs it would end.
+	// Whether the stuck-run sweeper only reports the runs it would end. Turning it on turns stuckRunSweeperEnabled off.
 	StuckRunSweeperDryRun *bool `json:"stuckRunSweeperDryRun,omitempty"`
-	// Whether the stuck-run sweeper is enabled.
+	// Whether the stuck-run sweeper is enabled. Turning it on turns stuckRunSweeperDryRun off.
 	StuckRunSweeperEnabled *bool `json:"stuckRunSweeperEnabled,omitempty"`
 	// Markdown Terms & Conditions shown to new users during onboarding. Empty disables the prompt.
 	TermsAndConditions *string `json:"termsAndConditions,omitempty"`
@@ -18809,6 +18844,110 @@ func (u *StorageDefinition) UnmarshalJSON(data []byte) error {
 	}
 }
 
+// AttachedStorageWrite - A filesystem to mount on the cluster; the shape is selected by the kind discriminator.
+
+// Variants: PutPlatformAttachedStorage, PutNfsAttachedStorage
+type AttachedStorageWrite struct {
+	Value any
+
+	unknownDiscriminator string
+	raw                  string
+}
+
+// IsUnknownVariant reports whether the payload carried a kind
+// this client does not know. Value is nil in that case; the original JSON is
+// available from Raw and is re-marshaled unchanged.
+func (u AttachedStorageWrite) IsUnknownVariant() bool {
+	return u.Value == nil && len(u.raw) > 0
+}
+
+// UnknownDiscriminator returns the unrecognized kind value,
+// or "" when the payload decoded into a known variant.
+func (u AttachedStorageWrite) UnknownDiscriminator() string {
+	return u.unknownDiscriminator
+}
+
+// Raw returns the original JSON of an unrecognized variant, or nil.
+func (u AttachedStorageWrite) Raw() json.RawMessage {
+	if u.raw == "" {
+		return nil
+	}
+	return json.RawMessage(u.raw)
+}
+
+// Base returns the AttachedStorageWriteBase that every variant of AttachedStorageWrite carries, or
+// nil when Value holds none of them. It is a copy: writing to it does not change
+// the value the union holds.
+func (u AttachedStorageWrite) Base() *AttachedStorageWriteBase {
+	switch v := u.Value.(type) {
+	case PutPlatformAttachedStorage:
+		return &AttachedStorageWriteBase{
+			MountPoint: v.MountPoint,
+			ReadOnly:   v.ReadOnly,
+		}
+	case PutNfsAttachedStorage:
+		return &AttachedStorageWriteBase{
+			MountPoint: v.MountPoint,
+			ReadOnly:   v.ReadOnly,
+		}
+	}
+	return nil
+}
+
+// unionValue hands the decoded variant to the parameter encoders, which write
+// the value a union carries rather than the wrapper carrying it.
+func (u AttachedStorageWrite) unionValue() any {
+	return u.Value
+}
+
+// MarshalJSON implements json.Marshaler for AttachedStorageWrite.
+func (u AttachedStorageWrite) MarshalJSON() ([]byte, error) {
+	if u.IsUnknownVariant() {
+		return []byte(u.raw), nil
+	}
+	return json.Marshal(u.Value)
+}
+
+// UnmarshalJSON implements json.Unmarshaler for AttachedStorageWrite.
+func (u *AttachedStorageWrite) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	var disc struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(data, &disc); err != nil {
+		return fmt.Errorf("unmarshaling AttachedStorageWrite discriminator: %w", err)
+	}
+	switch disc.Kind {
+	case "nfs":
+		var v PutNfsAttachedStorage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		*u = AttachedStorageWrite{Value: v}
+		return nil
+	case "storage":
+		var v PutPlatformAttachedStorage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		*u = AttachedStorageWrite{Value: v}
+		return nil
+	case "":
+		return fmt.Errorf("unmarshaling AttachedStorageWrite: missing kind discriminator")
+	default:
+		// Adding a variant to a oneOf is meant to be a backward-compatible change,
+		// so an unrecognized one is preserved verbatim instead of failing the decode
+		// of the whole payload it happens to appear in.
+		*u = AttachedStorageWrite{
+			unknownDiscriminator: disc.Kind,
+			raw:                  string(data),
+		}
+		return nil
+	}
+}
+
 // MarketplaceItemBodyVersionsValue - Per-version settings; the shape matches the item's publish body for its subtype, plus a subtype discriminator.
 
 // Variants: RemoteWorkflowVersionSettings, LocalWorkflowVersionSettings, ExistingClusterVersionSettings, AwsSlurmVersionSettings, GoogleSlurmVersionSettings, AzureSlurmVersionSettings, OracleSlurmVersionSettings, OpenstackSlurmVersionSettings, AwsBucketVersionSettings, AwsDiskVersionSettings, AwsEfsVersionSettings, AwsLustreVersionSettings, AzureBucketVersionSettings, AzureDiskVersionSettings, AzureAzfilesVersionSettings, AzureManagedLustreVersionSettings, AzureNetappFilesVersionSettings, GoogleBucketVersionSettings, GoogleDiskVersionSettings, GoogleFilestoreVersionSettings, GoogleManagedLustreVersionSettings, OracleBucketVersionSettings, OracleOraclefsVersionSettings
@@ -19506,110 +19645,6 @@ func (u *AttachedStorage) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// AttachedStorageWrite - A filesystem to mount on the cluster; the shape is selected by the kind discriminator.
-
-// Variants: PutPlatformAttachedStorage, PutNfsAttachedStorage
-type AttachedStorageWrite struct {
-	Value any
-
-	unknownDiscriminator string
-	raw                  string
-}
-
-// IsUnknownVariant reports whether the payload carried a kind
-// this client does not know. Value is nil in that case; the original JSON is
-// available from Raw and is re-marshaled unchanged.
-func (u AttachedStorageWrite) IsUnknownVariant() bool {
-	return u.Value == nil && len(u.raw) > 0
-}
-
-// UnknownDiscriminator returns the unrecognized kind value,
-// or "" when the payload decoded into a known variant.
-func (u AttachedStorageWrite) UnknownDiscriminator() string {
-	return u.unknownDiscriminator
-}
-
-// Raw returns the original JSON of an unrecognized variant, or nil.
-func (u AttachedStorageWrite) Raw() json.RawMessage {
-	if u.raw == "" {
-		return nil
-	}
-	return json.RawMessage(u.raw)
-}
-
-// Base returns the AttachedStorageWriteBase that every variant of AttachedStorageWrite carries, or
-// nil when Value holds none of them. It is a copy: writing to it does not change
-// the value the union holds.
-func (u AttachedStorageWrite) Base() *AttachedStorageWriteBase {
-	switch v := u.Value.(type) {
-	case PutPlatformAttachedStorage:
-		return &AttachedStorageWriteBase{
-			MountPoint: v.MountPoint,
-			ReadOnly:   v.ReadOnly,
-		}
-	case PutNfsAttachedStorage:
-		return &AttachedStorageWriteBase{
-			MountPoint: v.MountPoint,
-			ReadOnly:   v.ReadOnly,
-		}
-	}
-	return nil
-}
-
-// unionValue hands the decoded variant to the parameter encoders, which write
-// the value a union carries rather than the wrapper carrying it.
-func (u AttachedStorageWrite) unionValue() any {
-	return u.Value
-}
-
-// MarshalJSON implements json.Marshaler for AttachedStorageWrite.
-func (u AttachedStorageWrite) MarshalJSON() ([]byte, error) {
-	if u.IsUnknownVariant() {
-		return []byte(u.raw), nil
-	}
-	return json.Marshal(u.Value)
-}
-
-// UnmarshalJSON implements json.Unmarshaler for AttachedStorageWrite.
-func (u *AttachedStorageWrite) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
-		return nil
-	}
-	var disc struct {
-		Kind string `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &disc); err != nil {
-		return fmt.Errorf("unmarshaling AttachedStorageWrite discriminator: %w", err)
-	}
-	switch disc.Kind {
-	case "nfs":
-		var v PutNfsAttachedStorage
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*u = AttachedStorageWrite{Value: v}
-		return nil
-	case "storage":
-		var v PutPlatformAttachedStorage
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*u = AttachedStorageWrite{Value: v}
-		return nil
-	case "":
-		return fmt.Errorf("unmarshaling AttachedStorageWrite: missing kind discriminator")
-	default:
-		// Adding a variant to a oneOf is meant to be a backward-compatible change,
-		// so an unrecognized one is preserved verbatim instead of failing the decode
-		// of the whole payload it happens to appear in.
-		*u = AttachedStorageWrite{
-			unknownDiscriminator: disc.Kind,
-			raw:                  string(data),
-		}
-		return nil
-	}
-}
-
 // ClusterDefinitionPatch - A JSON merge patch (RFC 7396) against the cluster's definition, in the shape get-cluster-definition returns. A field it sets replaces that field, null removes it, an array replaces the whole array, and fields it leaves out are kept. type must be the cluster's own.
 
 // Variants: ExistingClusterDefinitionPatch, AwsSlurmDefinitionPatch, GoogleSlurmDefinitionPatch, AzureSlurmDefinitionPatch, OracleSlurmDefinitionPatch, OpenstackSlurmDefinitionPatch
@@ -20090,6 +20125,16 @@ type ClusterDefinitionBase struct {
 	ExplorerPath *string `json:"explorerPath,omitempty"`
 }
 
+// AttachedStorageWriteBase - The properties every variant of AttachedStorageWrite declares.
+// Derived from the variants rather than declared by the spec, so it
+// changes when they do.
+type AttachedStorageWriteBase struct {
+	// The path to mount the filesystem at on the cluster.
+	MountPoint string `json:"mountPoint"`
+	// Mount a bucket with read-only credentials; omit to keep the mount's current choice. Forced on when the caller's or owner's bucket access is read-only.
+	ReadOnly *bool `json:"readOnly,omitempty"`
+}
+
 // ClusterCreateBase - The properties every variant of ClusterCreate declares.
 // Derived from the variants rather than declared by the spec, so it
 // changes when they do.
@@ -20123,16 +20168,6 @@ type AttachedStorageBase struct {
 	// The path the filesystem is mounted at on the cluster.
 	MountPoint *string `json:"mountPoint"`
 	// Whether the mount uses read-only credentials.
-	ReadOnly *bool `json:"readOnly,omitempty"`
-}
-
-// AttachedStorageWriteBase - The properties every variant of AttachedStorageWrite declares.
-// Derived from the variants rather than declared by the spec, so it
-// changes when they do.
-type AttachedStorageWriteBase struct {
-	// The path to mount the filesystem at on the cluster.
-	MountPoint string `json:"mountPoint"`
-	// Mount a bucket with read-only credentials; omit to keep the mount's current choice. Forced on when the caller's or owner's bucket access is read-only.
 	ReadOnly *bool `json:"readOnly,omitempty"`
 }
 

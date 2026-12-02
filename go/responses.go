@@ -511,6 +511,22 @@ func (m *ResponseMeta) GetMarketplaceIconHeaders() GetMarketplaceIconHeaders {
 	}
 }
 
+// GetNotificationsHeaders holds the headers GetNotifications declares. A header the spec
+// types as something other than a string is nil when the response omits it.
+type GetNotificationsHeaders struct {
+	CacheControl string
+	ETag         string
+}
+
+// GetNotificationsHeaders reads the headers GetNotifications declares out of the captured
+// response.
+func (m *ResponseMeta) GetNotificationsHeaders() GetNotificationsHeaders {
+	return GetNotificationsHeaders{
+		CacheControl: m.Header.Get("Cache-Control"),
+		ETag:         m.Header.Get("ETag"),
+	}
+}
+
 // GetOidcConfigurationHeaders holds the headers GetOidcConfiguration declares. A header the spec
 // types as something other than a string is nil when the response omits it.
 type GetOidcConfigurationHeaders struct {

@@ -3733,7 +3733,7 @@ func (c *Client) ListUserAiChatAttachments(ctx context.Context, opts ...ListUser
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Upload a file attachment without a conversation. Use for new chat creation.
+// Upload a file attachment without a conversation. Use for new chat creation. It is deleted after 48 hours unless a message is sent with it.
 func (c *Client) UploadStandaloneAiChatAttachment(ctx context.Context, body *UploadStandaloneAiChatAttachmentBody) (*AttachmentResponse, error) {
 
 	path := "/api/aichat/attachments"
@@ -3883,7 +3883,7 @@ type UploadAiChatAttachmentParams struct {
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Upload a file attachment. Max 25MB for regular files, 100MB for documents.
+// Upload a file attachment. Max 25MB for regular files, 100MB for documents. Without a messageId, it is deleted after 48 hours unless a message is sent with it.
 func (c *Client) UploadAiChatAttachment(ctx context.Context, conversationID string, body *UploadAiChatAttachmentBody, opts ...UploadAiChatAttachmentParams) (*AttachmentResponse, error) {
 
 	path := "/api/aichat/conversations/{conversationId}/attachments"
@@ -5390,6 +5390,49 @@ func (c *Client) UngroupAgentSession(ctx context.Context, machine string, id str
 	return nil
 }
 
+// GetAgentSessionHistoryParams contains the parameters for the GetAgentSessionHistory operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetAgentSessionHistoryParams struct {
+	// Where the history you hold begins: the historyStart of a transcript's tail read with older=omit, or the start of the last page read.
+	Before int64 `json:"before"`
+	// The name that came with before: the tail's historyPrefix, or the last page's prefix. While the history before it is as it was, the page is read even though the session has grown since.
+	Prefix string `json:"prefix"`
+	// At most how many items the page holds. It holds at most 512 KiB of them too, and one at least, and is longer only when no item within reach starts cleanly: a tool result is never parted from its call.
+	Limit *int64 `json:"limit,omitempty"`
+	// Set to refs, each image in the page that has a ref comes with empty data, as in a transcript read so.
+	Previews *string `json:"previews,omitempty"`
+}
+
+// GetAgentSessionHistory - Get a page of a pw code session's history
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns the page of a session's history before where the history you hold begins, which a transcript read with older=omit begins at its tail. Answers 409 with agents_history_changed when the history before that was rewritten since, as by a rewind: read the transcript's end again.
+func (c *Client) GetAgentSessionHistory(ctx context.Context, machine string, id string, params GetAgentSessionHistoryParams) (*AgentHistoryPage, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/history"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "before", "form", false, params.Before)
+
+	addQueryParam(queryValues, "prefix", "form", false, params.Prefix)
+
+	addQueryParam(queryValues, "limit", "form", false, params.Limit)
+
+	addQueryParam(queryValues, "previews", "form", false, params.Previews)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result AgentHistoryPage
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // UploadAgentSessionImage - Attach an image to a pw code session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
@@ -5659,6 +5702,45 @@ func (c *Client) RenameAgentSession(ctx context.Context, machine string, id stri
 	return nil
 }
 
+// SearchAgentSessionHistoryParams contains the parameters for the SearchAgentSessionHistory operation.
+// Required parameters are value fields; optional parameters are pointers.
+type SearchAgentSessionHistoryParams struct {
+	// The text to find, in any case as Unicode's simple case folding matches it. It is looked for in what a reader sees of each item: its text, a tool's name, the string values of a call's arguments, a plan, a paste and a decision on a call; not in images or start lines.
+	Q string `json:"q"`
+	// Where the history you hold begins, as for a page: 0 with the prefix of no history searches any session.
+	Before int64 `json:"before"`
+	// The name that came with before, as for a page.
+	Prefix string `json:"prefix"`
+}
+
+// SearchAgentSessionHistory - Search a pw code session's history
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns which items of a session's whole history hold a text, so a reader of its end reads only the pages that do. Answers 409 with agents_history_changed when the history before where yours begins was rewritten since.
+func (c *Client) SearchAgentSessionHistory(ctx context.Context, machine string, id string, params SearchAgentSessionHistoryParams) (*AgentHistorySearch, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/search"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "q", "form", false, params.Q)
+
+	addQueryParam(queryValues, "before", "form", false, params.Before)
+
+	addQueryParam(queryValues, "prefix", "form", false, params.Prefix)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result AgentHistorySearch
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // UpdateAgentSessionSettings - Change a running pw code session's model, effort, allocation or authority
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
@@ -5884,6 +5966,10 @@ type GetAgentSessionTranscriptParams struct {
 	Previews *string `json:"previews,omitempty"`
 	// About how many history items the tail holds. It is longer when no item that near the end starts cleanly: a tool result is never parted from its call.
 	Tail *int64 `json:"tail,omitempty"`
+	// Set to omit, the answer leaves older empty and its tail carries historyPrefix and earlier: read the history before the tail a page at a time from get-agent-session-history. A machine whose pw predates it sends older whole, with no historyPrefix.
+	Older *string `json:"older,omitempty"`
+	// With older=omit, where the history you hold from an earlier read begins, such as that read's historyStart. The tail starts there, so it meets what you hold, when that is a clean start no more than twice tail items before where the tail would start; otherwise it starts where it would.
+	Since *int64 `json:"since,omitempty"`
 	// The ETag of a transcript you hold. While the session has not changed, the answer is 304 with no body, and its machine does not send the transcript again.
 	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
@@ -5906,6 +5992,10 @@ func (c *Client) GetAgentSessionTranscript(ctx context.Context, machine string, 
 	addQueryParam(queryValues, "previews", "form", false, params.Previews)
 
 	addQueryParam(queryValues, "tail", "form", false, params.Tail)
+
+	addQueryParam(queryValues, "older", "form", false, params.Older)
+
+	addQueryParam(queryValues, "since", "form", false, params.Since)
 
 	if len(queryValues) > 0 {
 		path += "?" + encodeQuery(queryValues)
@@ -8305,6 +8395,8 @@ type GetNotificationsParams struct {
 	Skip *int64 `json:"skip,omitempty"`
 	// Filter notifications by read status.
 	Read *bool `json:"read,omitempty"`
+	// The ETag of a list you hold. While it has not changed, the answer is 304 with no body.
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // GetNotifications - Get notifications
@@ -8329,9 +8421,11 @@ func (c *Client) GetNotifications(ctx context.Context, opts ...GetNotificationsP
 	if len(queryValues) > 0 {
 		path += "?" + encodeQuery(queryValues)
 	}
+	headers := make(http.Header)
+	setHeader(headers, "If-None-Match", false, params.IfNoneMatch)
 
 	var result []Notification
-	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true, headers); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
@@ -20920,21 +21014,6 @@ func (c *Client) UpdateOrganizationWorkspaceEnvironment(ctx context.Context, org
 	return &result, nil
 }
 
-// PingHandler - Ping platform
-//
-// > This is a system-level route, so the response will be independent of the currently authenticated user.
-//
-// Ping the platform, indicating that the user is on the web page.
-func (c *Client) PingHandler(ctx context.Context) error {
-
-	path := "/api/ping"
-
-	if err := c.do(ctx, "GET", path, nil, "", nil, "application/json", true); err != nil {
-		return parseErrorResponse(err)
-	}
-	return nil
-}
-
 // GetPlatformImage - Get machine image
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -23827,6 +23906,21 @@ func (c *Client) GetUserWorkspaceBootstrapScript(ctx context.Context) (*GetUserW
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
+}
+
+// StartUserWorkspace - Start user workspace
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Starts the currently authenticated user's workspace if it has stopped, and leaves one that is running or still starting alone. The web app asks from each visible tab, so a workspace the idle scale-down stopped comes back when its user returns.
+func (c *Client) StartUserWorkspace(ctx context.Context) error {
+
+	path := "/api/user-workspace/start"
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
 }
 
 // GetUserWorkspaceStatus - Get user workspace status
