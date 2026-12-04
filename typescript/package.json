@@ -1,6 +1,6 @@
 {
   "name": "@parallelworks/client",
-  "version": "8.0.0",
+  "version": "8.1.0",
   "description": "Official TypeScript client for Parallel Works ACTIVATE API",
   "type": "module",
   "exports": {

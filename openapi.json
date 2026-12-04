@@ -43643,6 +43643,16 @@
             "description": "Image name",
             "type": "string"
           },
+          "osFamily": {
+            "description": "Operating system family. Omit to keep the current value.",
+            "enum": [
+              "platform",
+              "rhel",
+              "ubuntu",
+              "windows"
+            ],
+            "type": "string"
+          },
           "published": {
             "description": "Whether the image is selectable on image dropdowns",
             "type": "boolean"

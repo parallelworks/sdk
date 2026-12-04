@@ -14349,6 +14349,8 @@ type PutImageInputBody struct {
 	DisabledOn *string `json:"disabledOn,omitempty"`
 	// Image name
 	Name string `json:"name"`
+	// Operating system family. Omit to keep the current value.
+	OsFamily *string `json:"osFamily,omitempty"`
 	// Whether the image is selectable on image dropdowns
 	Published bool `json:"published"`
 	// Region where the image is located
