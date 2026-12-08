@@ -1680,6 +1680,20 @@ func (c *Client) SetHavenReentryRequest(ctx context.Context, body SetReentryInBo
 	return &result, nil
 }
 
+// RetireHavenMigrationVault - Retire Vault
+//
+// Sets the platform to serve every secret from Haven alone, with no mirror to Vault, so the Vault server can be removed. It is refused with haven_retire_blocked while the platform is not ready, and it cannot be undone from the platform. Platform admins only.
+func (c *Client) RetireHavenMigrationVault(ctx context.Context, body RetireVaultInBody) (*HavenStatusResponse, error) {
+
+	path := "/api/admin/haven/migration/retire-vault"
+
+	var result HavenStatusResponse
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // ListHavenSyncRunsParams contains the parameters for the ListHavenSyncRuns operation.
 // Required parameters are value fields; optional parameters are pointers.
 type ListHavenSyncRunsParams struct {

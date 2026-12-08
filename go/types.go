@@ -1499,6 +1499,7 @@ type Allocation struct {
 	RatedInUsd *bool `json:"ratedInUsd,omitempty"`
 	// Number of resource groups currently billing this allocation
 	ResourceGroups *int64            `json:"resourceGroups,omitempty"`
+	SpendWindow    *SpendWindow      `json:"spendWindow,omitempty"`
 	Threshold      *CrossedThreshold `json:"threshold,omitempty"`
 	// Total allocation amount
 	Total float64 `json:"total"`
@@ -6583,6 +6584,8 @@ type Fact struct {
 	NoRootAccess bool `json:"no_root_access"`
 	// The type of node - for example, compute, controller or instance.
 	NodeType string `json:"node_type"`
+	// The POSIX user ID of the instance owner, which the user bootstrap runs as under the no-root-access policy.
+	OwnerUID *int64 `json:"owner_uid,omitempty"`
 	// Private IP address of instance.
 	PrivateIP string `json:"private_ip"`
 	// Public IP address of instance.
@@ -6591,7 +6594,7 @@ type Fact struct {
 	Session string `json:"session"`
 	// The username of the user that owns this resource.
 	User string `json:"user"`
-	// The script input by users to bootstrap the instance.
+	// The script input by users to bootstrap the instance. It runs as root, or as the instance owner when the no-root-access policy is enabled.
 	UserBootstrap string `json:"user_bootstrap"`
 	// The zone of the instance, if applicable.
 	Zone string `json:"zone"`
@@ -7852,9 +7855,9 @@ type HavenAuditStatus struct {
 }
 
 type HavenBlocker struct {
-	// The items or services the reason covers.
+	// The items, services, cloud accounts, keys or agents the reason covers.
 	Count *int64 `json:"count,omitempty"`
-	// The preflight check that failed, or the services, as service@host, whose Haven is not connected.
+	// The preflight check that failed, the services, as service@host, the reason names, the cloud accounts not in haven-only, the legacy cloud keys, or the cluster agents, as user/cluster, that still get bucket credentials from Vault.
 	Detail *string `json:"detail,omitempty"`
 	Reason string  `json:"reason"`
 }
@@ -8574,9 +8577,16 @@ type HavenStatusResponse struct {
 	Preflight       []HavenCheck    `json:"preflight"`
 	PreflightPassed bool            `json:"preflightPassed"`
 	Readiness       *HavenReadiness `json:"readiness,omitempty"`
-	RunInProgress   bool            `json:"runInProgress"`
-	Sequence        *HavenSequence  `json:"sequence,omitempty"`
-	Stage           string          `json:"stage"`
+	// What keeps Vault from being retired; empty when it may be, and once it is.
+	RetireBlockers []HavenBlocker `json:"retireBlockers"`
+	RunInProgress  bool           `json:"runInProgress"`
+	Sequence       *HavenSequence `json:"sequence,omitempty"`
+	Stage          string         `json:"stage"`
+	// Whether Vault is retired: Haven alone holds the platform's secrets, and no service reads or writes Vault.
+	VaultRetired   bool       `json:"vaultRetired"`
+	VaultRetiredAt *time.Time `json:"vaultRetiredAt,omitempty"`
+	// Who retired Vault.
+	VaultRetiredBy *string `json:"vaultRetiredBy,omitempty"`
 }
 
 type HavenStoreCapabilities struct {
@@ -9600,7 +9610,7 @@ type Instance struct {
 	Type *string `json:"type,omitempty"`
 	// The user that owns this Instance.
 	User *string `json:"user,omitempty"`
-	// The user bootstrap script to be executed on Instance launch.
+	// The user bootstrap script to be executed on Instance launch. It runs as root, or as the instance owner when the organization's no-root-access policy is enabled.
 	UserBootstrap *string `json:"userBootstrap,omitempty"`
 	// Whether to run the user bootstrap script on the Instance.
 	UserBootstrapInstance *bool `json:"userBootstrapInstance,omitempty"`
@@ -10568,7 +10578,7 @@ type Lustre struct {
 	// Display name of the Lustre
 	DisplayName string `json:"displayName"`
 	// Indicates if the Lustre is ephemeral
-	Ephemeral *bool `json:"ephemeral,omitempty"`
+	Ephemeral bool `json:"ephemeral"`
 	// Whether the Lustre is favorited by the user
 	Favorite bool `json:"favorite"`
 	// Unique identifier of the Lustre
@@ -15407,6 +15417,11 @@ type RestartOption struct {
 	ForceKill bool `json:"forceKill"`
 }
 
+type RetireVaultInBody struct {
+	// The words retire vault, typed by the admin.
+	Confirm string `json:"confirm"`
+}
+
 type RevokeLoginSessionOption struct {
 	// Whether to also revoke login sessions for all platform-managed cloud resources.
 	IncludeResources *bool `json:"includeResources"`
@@ -16345,6 +16360,13 @@ type SnapshotComplianceItem struct {
 	User *string `json:"user,omitempty"`
 }
 
+type SpendWindow struct {
+	// End of the window (exclusive); absent when it has none
+	End *time.Time `json:"end,omitempty"`
+	// First moment counted; absent when spend counts from all time
+	Start *time.Time `json:"start,omitempty"`
+}
+
 type SSHHostKeys struct {
 	// Recorded host public keys (authorized_keys lines) or SHA256 fingerprints for the login target; any match is accepted.
 	HostKeys []string `json:"hostKeys"`
@@ -16491,7 +16513,7 @@ type StorageDetail struct {
 	// Display name of the storage.
 	DisplayName string `json:"displayName"`
 	// Whether the storage is ephemeral.
-	Ephemeral *bool `json:"ephemeral,omitempty"`
+	Ephemeral bool `json:"ephemeral"`
 	// When the platform purges this record, an hour after the storage is deleted or its provision fails, so it stays visible as deleted or failed until then. Absent while the storage is live.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// Whether the storage is favorited by the requesting user.
@@ -16559,7 +16581,7 @@ type StorageListItem struct {
 	// Display name of the storage.
 	DisplayName string `json:"displayName"`
 	// Whether the storage is ephemeral.
-	Ephemeral *bool `json:"ephemeral,omitempty"`
+	Ephemeral bool `json:"ephemeral"`
 	// When the platform purges this record, an hour after the storage is deleted or its provision fails, so it stays visible as deleted or failed until then. Absent while the storage is live.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// Whether the storage is favorited by the requesting user.
@@ -18146,6 +18168,8 @@ type WorkerResponse struct {
 	ErrorMessage *string `json:"errorMessage,omitempty"`
 	// Worker ID.
 	ID string `json:"id"`
+	// Last time the scheduler showed the worker's job running, whatever the state of its agent.
+	JobSeenAt *time.Time `json:"jobSeenAt,omitempty"`
 	// Last heartbeat time.
 	LastHeartbeat *time.Time `json:"lastHeartbeat,omitempty"`
 	// Hostname of the compute node.
@@ -18168,12 +18192,14 @@ type WorkerResponse struct {
 	SSHServerPort *int64 `json:"sshServerPort,omitempty"`
 	// Named pw ssh target (pw://username/cluster/worker) for reaching the worker's compute node.
 	SSHTarget *string `json:"sshTarget,omitempty"`
-	// Worker status.
+	// Worker status. An unreachable worker's agent stopped answering while its scheduler job may still run; it reconnects on its own.
 	Status *string `json:"status,omitempty"`
 	// Time when worker stopped.
 	StoppedAt *time.Time `json:"stoppedAt,omitempty"`
 	// Worker authentication token. Only returned on creation.
 	Token *string `json:"token,omitempty"`
+	// Time when an unreachable worker's agent stopped answering.
+	UnreachableAt *time.Time `json:"unreachableAt,omitempty"`
 	// Parallel Works URI for the cluster.
 	URI *string `json:"uri,omitempty"`
 	// User ID.

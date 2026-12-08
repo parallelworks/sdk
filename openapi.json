@@ -4435,6 +4435,11 @@
             "readOnly": true,
             "type": "integer"
           },
+          "spendWindow": {
+            "$ref": "#/components/schemas/SpendWindow",
+            "description": "The span used and estimatedUsed count spend in: the window of its periods or an ancestor's that holds now (else the last ended, else the next), else since the organization's allocation start date, else all time",
+            "readOnly": true
+          },
           "threshold": {
             "$ref": "#/components/schemas/CrossedThreshold",
             "description": "Highest organization allocation threshold this allocation has crossed",
@@ -20284,6 +20289,11 @@
             "description": "The type of node - for example, compute, controller or instance.",
             "type": "string"
           },
+          "owner_uid": {
+            "description": "The POSIX user ID of the instance owner, which the user bootstrap runs as under the no-root-access policy.",
+            "format": "int64",
+            "type": "integer"
+          },
           "private_ip": {
             "description": "Private IP address of instance.",
             "type": "string"
@@ -20301,7 +20311,7 @@
             "type": "string"
           },
           "user_bootstrap": {
-            "description": "The script input by users to bootstrap the instance.",
+            "description": "The script input by users to bootstrap the instance. It runs as root, or as the instance owner when the no-root-access policy is enabled.",
             "type": "string"
           },
           "zone": {
@@ -23977,12 +23987,12 @@
         "additionalProperties": false,
         "properties": {
           "count": {
-            "description": "The items or services the reason covers.",
+            "description": "The items, services, cloud accounts, keys or agents the reason covers.",
             "format": "int64",
             "type": "integer"
           },
           "detail": {
-            "description": "The preflight check that failed, or the services, as service@host, whose Haven is not connected.",
+            "description": "The preflight check that failed, the services, as service@host, the reason names, the cloud accounts not in haven-only, the legacy cloud keys, or the cluster agents, as user/cluster, that still get bucket credentials from Vault.",
             "type": "string"
           },
           "reason": {
@@ -23995,7 +24005,13 @@
               "unapplied-tombstones",
               "no-sync",
               "no-check",
-              "services-not-connected"
+              "services-not-connected",
+              "not-haven-only",
+              "migration-running",
+              "services-not-retire-aware",
+              "accounts-not-haven-only",
+              "legacy-keys",
+              "agents-without-cluster-sync"
             ],
             "type": "string"
           }
@@ -26561,6 +26577,16 @@
           "readiness": {
             "$ref": "#/components/schemas/HavenReadiness"
           },
+          "retireBlockers": {
+            "description": "What keeps Vault from being retired; empty when it may be, and once it is.",
+            "items": {
+              "$ref": "#/components/schemas/HavenBlocker"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "runInProgress": {
             "type": "boolean"
           },
@@ -26574,6 +26600,18 @@
               "haven-only"
             ],
             "type": "string"
+          },
+          "vaultRetired": {
+            "description": "Whether Vault is retired: Haven alone holds the platform's secrets, and no service reads or writes Vault.",
+            "type": "boolean"
+          },
+          "vaultRetiredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vaultRetiredBy": {
+            "description": "Who retired Vault.",
+            "type": "string"
           }
         },
         "required": [
@@ -26584,6 +26622,8 @@
           "preflightPassed",
           "preflight",
           "blockers",
+          "vaultRetired",
+          "retireBlockers",
           "items",
           "runInProgress",
           "havenFailures"
@@ -28266,7 +28306,7 @@
             "type": "string"
           },
           "userBootstrap": {
-            "description": "The user bootstrap script to be executed on Instance launch.",
+            "description": "The user bootstrap script to be executed on Instance launch. It runs as root, or as the instance owner when the organization's no-root-access policy is enabled.",
             "examples": [
               "#!/bin/bash\necho Hello World"
             ],
@@ -31743,6 +31783,7 @@
           "status",
           "shared",
           "sessionless",
+          "ephemeral",
           "favorite"
         ],
         "type": "object"
@@ -46890,6 +46931,20 @@
         ],
         "type": "object"
       },
+      "RetireVaultInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "The words retire vault, typed by the admin.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "type": "object"
+      },
       "RevokeLoginSessionOption": {
         "additionalProperties": false,
         "properties": {
@@ -49925,6 +49980,22 @@
         ],
         "type": "object"
       },
+      "SpendWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "description": "End of the window (exclusive); absent when it has none",
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "description": "First moment counted; absent when spend counts from all time",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SshHostKeys": {
         "additionalProperties": false,
         "properties": {
@@ -50627,6 +50698,7 @@
           "tags",
           "imageUrl",
           "favorite",
+          "ephemeral",
           "sessionless",
           "attached",
           "category",
@@ -50814,6 +50886,7 @@
           "tags",
           "imageUrl",
           "favorite",
+          "ephemeral",
           "sessionless",
           "attached",
           "category",
@@ -55135,6 +55208,11 @@
             "readOnly": true,
             "type": "string"
           },
+          "jobSeenAt": {
+            "description": "Last time the scheduler showed the worker's job running, whatever the state of its agent.",
+            "format": "date-time",
+            "type": "string"
+          },
           "lastHeartbeat": {
             "description": "Last heartbeat time.",
             "format": "date-time",
@@ -55208,12 +55286,13 @@
             "type": "string"
           },
           "status": {
-            "description": "Worker status.",
+            "description": "Worker status. An unreachable worker's agent stopped answering while its scheduler job may still run; it reconnects on its own.",
             "enum": [
               "pending",
               "queued",
               "starting",
               "connected",
+              "unreachable",
               "stopping",
               "stopped",
               "error"
@@ -55228,6 +55307,11 @@
           "token": {
             "description": "Worker authentication token. Only returned on creation.",
             "readOnly": true,
+            "type": "string"
+          },
+          "unreachableAt": {
+            "description": "Time when an unreachable worker's agent stopped answering.",
+            "format": "date-time",
             "type": "string"
           },
           "uri": {
@@ -59686,6 +59770,49 @@
           }
         },
         "summary": "Ask org admins to enter cloud credentials again",
+        "tags": [
+          "Migrations"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/admin/haven/migration/retire-vault": {
+      "post": {
+        "description": "Sets the platform to serve every secret from Haven alone, with no mirror to Vault, so the Vault server can be removed. It is refused with haven_retire_blocked while the platform is not ready, and it cannot be undone from the platform. Platform admins only.",
+        "operationId": "retire-haven-migration-vault",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireVaultInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HavenStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Retire Vault",
         "tags": [
           "Migrations"
         ],
