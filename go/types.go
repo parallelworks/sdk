@@ -249,8 +249,8 @@ type AddAwsDiskVersionInputBody struct {
 }
 
 type AddAwsEfsVersionInputBody struct {
-	EfsEncrypted                 *bool   `json:"efs_encrypted,omitempty"`
 	EfsPerformanceMode           *string `json:"efs_performance_mode,omitempty"`
+	Encrypted                    *bool   `json:"encrypted,omitempty"`
 	ExportFsType                 *string `json:"export_fs_type,omitempty"`
 	ProvisionedThroughputInMibps *int64  `json:"provisioned_throughput_in_mibps,omitempty"`
 	Region                       *string `json:"region,omitempty"`
@@ -409,7 +409,7 @@ type AddExistingVersionInputBody struct {
 	Jumpnodehost *string `json:"jumpnodehost,omitempty"`
 	// Jump (bastion) user.
 	Jumpnodeuser *string `json:"jumpnodeuser,omitempty"`
-	// Shared key reference (proxycerts or the default workspace key).
+	// Shared key reference (proxycerts, pwcli or the default workspace key).
 	Key *string `json:"key,omitempty"`
 	// Replace an existing version's variables instead of adding a new version.
 	Replace *bool `json:"replace,omitempty"`
@@ -646,6 +646,20 @@ type AdminProduct struct {
 	SetupStatus           string                 `json:"setupStatus"`
 }
 
+type AgentAddedDirectory struct {
+	Path string `json:"path"`
+	// The settings files listing it; none means this session only.
+	Scopes []string `json:"scopes,omitempty"`
+}
+
+type AgentAllowedDirectory struct {
+	// The file tools may change files there, not only read them.
+	Edit *bool  `json:"edit,omitempty"`
+	Path string `json:"path"`
+	// Everything under it is open too.
+	Subtree *bool `json:"subtree,omitempty"`
+}
+
 type AgentArchiveBody struct {
 	// Archive once the running turn ends instead of stopping it. A message sent, the turn stopped, or the turn ending in an error cancels the archive. Archives at once when no turn is running.
 	AfterTurn *bool `json:"afterTurn,omitempty"`
@@ -790,7 +804,7 @@ type AgentDirectionBody struct {
 type AgentDirectionDelivered struct {
 	// False when no turn was running to take the text; send it as a message instead.
 	Delivered bool `json:"delivered"`
-	// Names the delivered text, for taking it back before the model reads it and for matching the user_note event that reports it did. Empty from a machine whose pw code is too old to take it back.
+	// Names the delivered text, for taking it back before the model reads it and for matching the user_note event that reports it did. Empty from a machine whose piko is too old to take it back.
 	ID *string `json:"id,omitempty"`
 }
 
@@ -869,12 +883,48 @@ type AgentHistorySearch struct {
 	Truncated bool `json:"truncated"`
 }
 
+type AgentHook struct {
+	// What the hook runs, such as its command.
+	Display *string `json:"display,omitempty"`
+	// The settings file it comes from.
+	Source *string `json:"source,omitempty"`
+	// Seconds; absent for the event's default.
+	Timeout *float64 `json:"timeout,omitempty"`
+	Type    *string  `json:"type,omitempty"`
+	// It won't run until its settings file is trusted.
+	Untrusted *bool `json:"untrusted,omitempty"`
+}
+
+type AgentHookEvent struct {
+	Description *string `json:"description,omitempty"`
+	// piko doesn't fire the event yet.
+	Dormant     *bool              `json:"dormant,omitempty"`
+	DormantNote *string            `json:"dormantNote,omitempty"`
+	Matchers    []AgentHookMatcher `json:"matchers,omitempty"`
+	Name        string             `json:"name"`
+}
+
+type AgentHookMatcher struct {
+	Hooks   []AgentHook `json:"hooks,omitempty"`
+	Matcher *string     `json:"matcher,omitempty"`
+}
+
+type AgentHooks struct {
+	// What the session's hooks did lately, oldest first.
+	Activity []string `json:"activity,omitempty"`
+	// The user's settings turn every hook off.
+	Disabled *bool            `json:"disabled,omitempty"`
+	Events   []AgentHookEvent `json:"events,omitempty"`
+}
+
 type AgentImageBody struct {
-	// The image, base64. Up to 6MiB.
-	Data string `json:"data"`
-	Mime string `json:"mime"`
+	// The image, base64. Up to 6MiB. Left out when staged names it.
+	Data *string `json:"data,omitempty"`
+	Mime string  `json:"mime"`
 	// The N of the [Image #N] placeholder the message names the image by. It also names the saved file, so reusing one replaces that image.
 	Seq int64 `json:"seq"`
+	// The token upload-agent-machine-image answered with, for an image uploaded to the machine before the session existed, sent in place of data. Only for a machine whose listing says stagedImages.
+	Staged *string `json:"staged,omitempty"`
 }
 
 type AgentImageRef struct {
@@ -890,11 +940,37 @@ type AgentImageSaved struct {
 	Path string `json:"path"`
 }
 
+type AgentImageStaged struct {
+	// Names the image for upload-agent-session-image's staged, on a session started on the same machine. The machine keeps it for an hour.
+	Token string `json:"token"`
+}
+
 type AgentLeaveWorktreeBody struct {
 	// Also remove the worktree, with its branch and everything in it; it stays on the machine otherwise.
 	Remove *bool `json:"remove,omitempty"`
 	// With remove, the worktree's root as the session's worktree last showed it. Nothing changes when the session no longer works there.
 	WorktreeRoot *string `json:"worktreeRoot,omitempty"`
+}
+
+type AgentMcpEnabledBody struct {
+	Enabled bool `json:"enabled"`
+}
+
+type AgentMcpEntry struct {
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+}
+
+type AgentMcpServer struct {
+	Connected  *bool `json:"connected,omitempty"`
+	Connecting *bool `json:"connecting,omitempty"`
+	Disabled   *bool `json:"disabled,omitempty"`
+	// Why it last failed to connect.
+	Err       *string         `json:"err,omitempty"`
+	Name      string          `json:"name"`
+	Prompts   []AgentMcpEntry `json:"prompts,omitempty"`
+	Tools     []AgentMcpEntry `json:"tools,omitempty"`
+	Transport *string         `json:"transport,omitempty"`
 }
 
 type AgentMachine struct {
@@ -911,7 +987,7 @@ type AgentMachine struct {
 	ClaudeLogin *bool `json:"claudeLogin,omitempty"`
 	// Cloud provider of a cloud cluster or instance.
 	Csp *string `json:"csp,omitempty"`
-	// Machine id the pw code daemon reported, when it answered. A local computer with the same id as a resource is the same host and is listed only as the resource.
+	// Machine id the piko daemon reported, when it answered. A local computer with the same id as a resource is the same host and is listed only as the resource.
 	DaemonID *string `json:"daemonId,omitempty"`
 	// The daemon lists the machine's folders, for choosing where a session starts.
 	Directories *bool   `json:"directories,omitempty"`
@@ -922,25 +998,25 @@ type AgentMachine struct {
 	Home *string `json:"home,omitempty"`
 	// Hostname the daemon reported, when it answered.
 	Hostname *string `json:"hostname,omitempty"`
-	// Hex ObjectID of the cluster, pool, instance or session sandbox document; for a local computer, the id its pw code daemon registered; workspace for the caller's own workspace.
+	// Hex ObjectID of the cluster, pool, instance or session sandbox document; for a local computer, the id its piko daemon registered; workspace for the caller's own workspace.
 	ID string `json:"id"`
 	// The icon uploaded for the resource.
 	ImageURL *string `json:"imageUrl,omitempty"`
-	// local is a computer whose pw code daemon connected itself; workspace is the caller's own workspace, which is always listed; pod is a session sandbox on a Kubernetes cluster, reached through the cluster's API server; the others are resources reached through their pw agent.
+	// local is a computer whose piko daemon connected itself; workspace is the caller's own workspace, which is always listed; pod is a session sandbox on a Kubernetes cluster, reached through the cluster's API server; the others are resources reached through their pw agent.
 	Kind string `json:"kind"`
 	Name string `json:"name"`
-	// Operating system as Go names it (darwin, linux, windows): the one the machine's pw code daemon reported when it answered, else the one an existing cluster's agent reported.
+	// Operating system as Go names it (darwin, linux, windows): the one the machine's piko daemon reported when it answered, else the one an existing cluster's agent reported.
 	Os *string `json:"os,omitempty"`
 	// Platform username of the resource owner.
 	Owner string `json:"owner"`
-	// Modes the machine's pw code daemon accepts. Absent when the daemon predates the list, in which case it accepts read-only, accept-edits, bypass-permissions and plan.
+	// Modes the machine's piko daemon accepts. Absent when the daemon predates the list, in which case it accepts read-only, accept-edits, bypass-permissions and plan.
 	PermissionModes []string `json:"permissionModes,omitempty"`
-	// The pw build the machine's pw code daemon runs, when it answered. Canary builds share a release, so only the build tells two of them apart.
+	// The pw build the machine's piko daemon runs, when it answered. Canary builds share a release, so only the build tells two of them apart.
 	PwBuild  *string   `json:"pwBuild,omitempty"`
 	PwUpdate *PwUpdate `json:"pwUpdate,omitempty"`
 	// The daemon installs the platform's newest pw when a session on it runs /upgrade.
 	PwUpgrade *bool `json:"pwUpgrade,omitempty"`
-	// The pw release the machine's pw code daemon runs, when it answered.
+	// The pw release the machine's piko daemon runs, when it answered.
 	PwVersion               *string       `json:"pwVersion,omitempty"`
 	RemoteMaxPermissionMode *string       `json:"remoteMaxPermissionMode,omitempty"`
 	RemoteStart             *bool         `json:"remoteStart,omitempty"`
@@ -949,9 +1025,11 @@ type AgentMachine struct {
 	SchedulerType *string `json:"schedulerType,omitempty"`
 	// The daemon stores which of the reader's groups a session is in.
 	SessionGroups *bool `json:"sessionGroups,omitempty"`
+	// The daemon takes an image uploaded before a session starts, by upload-agent-machine-image, and a session's image upload names it by its staged token.
+	StagedImages *bool `json:"stagedImages,omitempty"`
 	// starting, stopped and failed are a session sandbox's, which then lists the sessions it had when it last stopped.
 	Status string `json:"status"`
-	// Session store the pw code daemon reported, when it answered. Machines with the same store list the same sessions, which are listed once.
+	// Session store the piko daemon reported, when it answered. Machines with the same store list the same sessions, which are listed once.
 	StoreID *string `json:"storeId,omitempty"`
 }
 
@@ -990,6 +1068,26 @@ type AgentPasteUpload struct {
 	Data string `json:"data"`
 }
 
+type AgentPermissionRule struct {
+	// The deny rule that takes away the whole tool this allow rule names.
+	BlockedBy *string `json:"blockedBy,omitempty"`
+	Kind      string  `json:"kind"`
+	Rule      string  `json:"rule"`
+	// Each scope the rule is in; cli is the session's --allowedTools.
+	Scopes []string `json:"scopes,omitempty"`
+	// The ask rule on the whole tool this allow rule names, which asks before every call it would allow. Absent from a machine whose pw predates ask rules.
+	ShadowedBy *string `json:"shadowedBy,omitempty"`
+}
+
+type AgentPermissionRules struct {
+	// Directories approvals opened for the session.
+	Allowed []AgentAllowedDirectory `json:"allowed,omitempty"`
+	// Directories open to the file tools besides the working directory.
+	Directories      []AgentAddedDirectory `json:"directories,omitempty"`
+	Rules            []AgentPermissionRule `json:"rules,omitempty"`
+	WorkingDirectory *string               `json:"workingDirectory,omitempty"`
+}
+
 type AgentPlanResult struct {
 	// What to do with the answer: show output, show the plan, send args as a turn, open the plan file (terminal only), or nothing.
 	Action string  `json:"action"`
@@ -1016,6 +1114,14 @@ type AgentRenameBody struct {
 	Name string `json:"name"`
 }
 
+type AgentReviewDenial struct {
+	// What the agent tried to do.
+	Action string `json:"action"`
+	ID     string `json:"id"`
+	// Why the reviewer denied it.
+	Rationale string `json:"rationale"`
+}
+
 type AgentSandbox struct {
 	// Name of the Kubernetes cluster.
 	Cluster string `json:"cluster"`
@@ -1038,7 +1144,7 @@ type AgentSandboxCluster struct {
 	// Why the cluster didn't say which namespaces you may use. It lists none then.
 	Error *string `json:"error,omitempty"`
 	Name  string  `json:"name"`
-	// The namespaces pw code runs in that the cluster lets you run sessions in.
+	// The namespaces piko runs in that the cluster lets you run sessions in.
 	Namespaces []AgentSandboxNamespace `json:"namespaces"`
 }
 
@@ -1185,8 +1291,10 @@ type AgentSessionDetail struct {
 	Preview              string            `json:"preview"`
 	PullRequestStates    map[string]string `json:"pullRequestStates,omitempty"`
 	PullRequests         []string          `json:"pullRequests,omitempty"`
+	Queued               []PendingMessage  `json:"queued,omitempty"`
 	RemoteControl        *bool             `json:"remoteControl,omitempty"`
 	Status               string            `json:"status"`
+	Steered              []PendingMessage  `json:"steered,omitempty"`
 	TurnID               *string           `json:"turnId,omitempty"`
 	TurnStartedAt        *time.Time        `json:"turnStartedAt,omitempty"`
 	UpdatedAt            time.Time         `json:"updatedAt"`
@@ -1258,10 +1366,62 @@ type AgentShellOutput struct {
 	Stop *string `json:"stop,omitempty"`
 }
 
+type AgentShells struct {
+	// The session's background commands still running, in the order they started.
+	Shells []Shell `json:"shells"`
+}
+
+type AgentSkill struct {
+	// Invoked in this session, so its resources are open to the model.
+	Active       *bool    `json:"active,omitempty"`
+	AllowedTools []string `json:"allowedTools,omitempty"`
+	// What to type after its /name.
+	ArgumentHint *string `json:"argumentHint,omitempty"`
+	// A custom command rather than a skill.
+	Command     *bool   `json:"command,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Disabled    *bool   `json:"disabled,omitempty"`
+	// The model may run it on its own.
+	ModelInvocable *bool  `json:"modelInvocable,omitempty"`
+	Name           string `json:"name"`
+	// Left out of the skills the model is told about, which can hold only so many.
+	OverModelLimit *bool `json:"overModelLimit,omitempty"`
+	// The skill's folder or the command's file on the machine; a built-in skill has none.
+	Path *string `json:"path,omitempty"`
+	// A built-in command has its name, so nothing can run it.
+	Reserved *bool `json:"reserved,omitempty"`
+	// Where it was found: user, project or built-in.
+	Source *string `json:"source,omitempty"`
+	// About how much of the model's context its listing takes.
+	Tokens *int64 `json:"tokens,omitempty"`
+	// Whether its shell and allowed tools may run: implicit for a personal or built-in skill, saved once trusted, required until then. Absent when it declares neither.
+	Trust *string `json:"trust,omitempty"`
+	// Its /name runs it.
+	UserInvocable *bool `json:"userInvocable,omitempty"`
+}
+
+type AgentSkillProblem struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+type AgentSkills struct {
+	// Skill files that failed to load.
+	Problems []AgentSkillProblem `json:"problems,omitempty"`
+	// The session's skills, then the custom commands whose shell trust gates.
+	Skills []AgentSkill `json:"skills,omitempty"`
+}
+
 type AgentSlashCommand struct {
 	Description *string `json:"description,omitempty"`
 	Name        string  `json:"name"`
 	Usage       *string `json:"usage,omitempty"`
+}
+
+type AgentStagedImageBody struct {
+	// The image, base64. Up to 6MiB.
+	Data string `json:"data"`
+	Mime string `json:"mime"`
 }
 
 type AgentStreamEvent struct {
@@ -1304,7 +1464,7 @@ type AgentStreamEvent struct {
 }
 
 type AgentSubagents struct {
-	// The session's subagents in the order they started. Their status is empty when the machine's pw code is too old to say how its subagents stand.
+	// The session's subagents in the order they started. Their status is empty when the machine's piko is too old to say how its subagents stand.
 	Subagents []Subagent `json:"subagents"`
 }
 
@@ -1359,18 +1519,12 @@ type AiProviderResponse struct {
 	AllocationThreshold *CrossedThreshold `json:"allocationThreshold,omitempty"`
 	// Admin allowlist from the catalog entry; empty allows every model the provider reports
 	AllowedModels []string `json:"allowedModels,omitempty"`
-	// Attached storage bucket infrastructure ID
-	BucketID *string `json:"bucketId,omitempty"`
-	// Attached storage bucket name
-	BucketName *string `json:"bucketName,omitempty"`
 	// Platform catalog entry governing this provider
 	CatalogEntryID *string `json:"catalogEntryId,omitempty"`
 	// Cloud service provider
 	Csp string `json:"csp"`
 	// Display name of the AI provider
 	DisplayName *string `json:"displayName,omitempty"`
-	// List of ingested documents
-	Documents []string `json:"documents,omitempty"`
 	// List of model IDs enabled for the chat interface
 	EnabledModels []string `json:"enabledModels,omitempty"`
 	// Custom provider endpoint URL
@@ -1385,16 +1539,14 @@ type AiProviderResponse struct {
 	ID string `json:"id"`
 	// Current icon configured on the provider's catalog entry
 	ImageURL *string `json:"imageUrl,omitempty"`
-	// Whether documents have been ingested
-	Ingested bool `json:"ingested"`
+	// The enabled models the owner added by name, which the provider's model listing need not report
+	ManualModels []string `json:"manualModels,omitempty"`
 	// AI model name
 	Model *string `json:"model,omitempty"`
 	// Name of the AI provider
 	Name string `json:"name"`
 	// Subscription plan type (subscription providers)
 	PlanType *string `json:"planType,omitempty"`
-	// Refresh interval for the AI provider
-	RefreshInterval *string `json:"refreshInterval,omitempty"`
 	// AI provider region (for managed providers)
 	Region *string `json:"region,omitempty"`
 	// Resource group the provider bills against
@@ -1851,11 +2003,6 @@ type AssignedOrganization struct {
 	Name        string `json:"name"`
 }
 
-type AttachBucketInputBody struct {
-	// Refresh interval for bucket ingestion
-	RefreshInterval string `json:"refreshInterval"`
-}
-
 type AttachClusterDiskBody struct {
 	// The path to mount the disk at on the cluster.
 	MountPoint string `json:"mountPoint"`
@@ -1954,6 +2101,12 @@ type AuthorizationDetail struct {
 	Type string `json:"type"`
 }
 
+type AutomaticUpgrades struct {
+	// Whether the platform upgrades itself to the newest allowed version.
+	Enabled bool          `json:"enabled"`
+	Window  UpgradeWindow `json:"window"`
+}
+
 type AwsBucketToken struct {
 	// Temporary AWS access key ID scoped to this bucket.
 	AccessKeyID string `json:"accessKeyId"`
@@ -1995,6 +2148,8 @@ type AwsDiskVersionSettings struct {
 }
 
 type AwsEfsDefinition struct {
+	// Whether the filesystem is encrypted at rest. Unset encrypts; false applies only where the organization allows unencrypted AWS storage.
+	Encrypted *bool `json:"encrypted,omitempty"`
 	// EFS filesystem id at AWS.
 	FileSystemID *string `json:"fileSystemId,omitempty"`
 	// Mount targets by subnet.
@@ -2008,6 +2163,8 @@ type AwsEfsDefinition struct {
 }
 
 type AwsEfsDefinitionPatch struct {
+	// Whether the filesystem is encrypted at rest. Unset encrypts; false applies only where the organization allows unencrypted AWS storage.
+	Encrypted *bool `json:"encrypted,omitempty"`
 	// EFS filesystem id at AWS.
 	FileSystemID *string `json:"fileSystemId,omitempty"`
 	// Mount targets by subnet.
@@ -2021,8 +2178,8 @@ type AwsEfsDefinitionPatch struct {
 }
 
 type AwsEfsVersionSettings struct {
-	EfsEncrypted                 *bool   `json:"efs_encrypted,omitempty"`
 	EfsPerformanceMode           *string `json:"efs_performance_mode,omitempty"`
+	Encrypted                    *bool   `json:"encrypted,omitempty"`
 	ExportFsType                 *string `json:"export_fs_type,omitempty"`
 	ProvisionedThroughputInMibps *int64  `json:"provisioned_throughput_in_mibps,omitempty"`
 	Region                       *string `json:"region,omitempty"`
@@ -3418,6 +3575,13 @@ type CleanupPreviewsOutputBody struct {
 	UsersCleaned int64 `json:"usersCleaned"`
 }
 
+type ClearPlatformUpgradeFailuresInputBody struct {
+	// true tries every failed version again.
+	All *bool `json:"all,omitempty"`
+	// A failed version to try again.
+	Version *string `json:"version,omitempty"`
+}
+
 type ClientInformation struct {
 	// The subject the client acts as, carried in act on the tokens it is issued
 	Actor *string `json:"actor,omitempty"`
@@ -4364,7 +4528,7 @@ type ConnectedDevice struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// When the device signed in
 	SignedInAt time.Time `json:"signedInAt"`
-	// For a workload acting for the user, what runs it: the agent on an existing cluster, or a workspace
+	// For a workload acting for the user, what runs it: the agent on an existing cluster, a node of a cloud cluster, or a workspace
 	WorkloadKind *string `json:"workloadKind,omitempty"`
 }
 
@@ -5910,12 +6074,18 @@ type DeploymentResponse struct {
 }
 
 type DesktopSessionSettings struct {
-	BindPaths       []string `json:"bindPaths,omitempty"`
-	GpuAcceleration *bool    `json:"gpuAcceleration,omitempty"`
-	InitScript      *string  `json:"initScript,omitempty"`
-	OverlayPaths    []string `json:"overlayPaths,omitempty"`
-	SifPath         *string  `json:"sifPath,omitempty"`
-	UseApptainer    *bool    `json:"useApptainer,omitempty"`
+	ApptainerPath *string  `json:"apptainerPath,omitempty"`
+	BindPaths     []string `json:"bindPaths,omitempty"`
+	// Use gpuRendering instead. Read only when gpuRendering is unset: true means on, anything else auto.
+	//
+	// Deprecated: this field is deprecated.
+	GpuAcceleration *bool `json:"gpuAcceleration,omitempty"`
+	// How VNC desktops render. auto (the default) renders on a GPU that passes a short rendering test: in a scheduler job, the GPU the job was given, and outside a job, the first GPU the session user can open; without one, it renders in software. on renders on the GPU whenever the node has an NVIDIA driver, VirtualGL and a render node. off always renders in software. A desktop that fails to start on the GPU restarts in software.
+	GpuRendering *string  `json:"gpuRendering,omitempty"`
+	InitScript   *string  `json:"initScript,omitempty"`
+	OverlayPaths []string `json:"overlayPaths,omitempty"`
+	SifPath      *string  `json:"sifPath,omitempty"`
+	UseApptainer *bool    `json:"useApptainer,omitempty"`
 }
 
 type DeviceAuthorizationBody struct {
@@ -6003,7 +6173,7 @@ type Disk struct {
 	DiskType *string `json:"diskType,omitempty"`
 	// Display name of the disk
 	DisplayName string `json:"displayName"`
-	// Indicates if the disk is encrypted
+	// Whether the disk is encrypted at rest: what the cloud reports once provisioned, otherwise what provisioning will apply
 	Encrypted *bool `json:"encrypted,omitempty"`
 	// Indicates if the disk is ephemeral
 	Ephemeral *bool `json:"ephemeral,omitempty"`
@@ -6044,7 +6214,7 @@ type Disk struct {
 type DiskDefinition struct {
 	// Underlying disk type, e.g. gp3.
 	DiskType *string `json:"diskType,omitempty"`
-	// Whether the disk is encrypted. AWS only; a cloud account that enforces encryption encrypts it either way.
+	// Whether the disk is encrypted at rest: what the cloud reports once provisioned, otherwise what provisioning will apply. AWS only; on create, false applies only where the organization allows unencrypted AWS storage.
 	Encrypted *bool `json:"encrypted,omitempty"`
 	// Provisioned IOPS. AWS io1 and io2 only.
 	Iops *int64 `json:"iops,omitempty"`
@@ -6065,7 +6235,7 @@ type DiskDefinition struct {
 type DiskDefinitionPatch struct {
 	// Underlying disk type, e.g. gp3.
 	DiskType *string `json:"diskType,omitempty"`
-	// Whether the disk is encrypted. AWS only; a cloud account that enforces encryption encrypts it either way.
+	// Whether the disk is encrypted at rest: what the cloud reports once provisioned, otherwise what provisioning will apply. AWS only; on create, false applies only where the organization allows unencrypted AWS storage.
 	Encrypted *bool `json:"encrypted,omitempty"`
 	// Provisioned IOPS. AWS io1 and io2 only.
 	Iops *int64 `json:"iops,omitempty"`
@@ -6533,7 +6703,7 @@ type ExistingClusterVersionSettings struct {
 	Jumpnodehost *string `json:"jumpnodehost,omitempty"`
 	// Jump (bastion) user.
 	Jumpnodeuser *string `json:"jumpnodeuser,omitempty"`
-	// Shared key reference (proxycerts or the default workspace key).
+	// Shared key reference (proxycerts, pwcli or the default workspace key).
 	Key *string `json:"key,omitempty"`
 	// Scheduler type, e.g. slurm.
 	SchedulerType *string `json:"schedulerType,omitempty"`
@@ -6888,7 +7058,7 @@ type FleetAgent struct {
 	ResourceType *string `json:"resourceType,omitempty"`
 	// Scheduler on the cluster, used as the existing-cluster icon.
 	SchedulerType *string `json:"schedulerType,omitempty"`
-	// In-flight agent update state: updating or failed.
+	// In-flight agent update state: updating, failed, or pending for an update installed that the agent restarts onto once nothing runs through it.
 	UpdateStatus *string `json:"updateStatus,omitempty"`
 	// Owner of the cluster.
 	Username *string `json:"username,omitempty"`
@@ -6930,7 +7100,7 @@ type FleetUpgradeResult struct {
 	ID string `json:"id"`
 	// Node hostname for a managed cluster node, otherwise the cluster's display name or name.
 	Name string `json:"name"`
-	// Outcome for this agent.
+	// Outcome for this agent. pending is an agent that installs the update and restarts onto it once nothing runs through it.
 	Result string `json:"result"`
 }
 
@@ -7125,6 +7295,8 @@ func (t *FunctionCall) UnmarshalJSON(data []byte) error {
 type GeneralCluster struct {
 	// The number of active nodes in the cluster.
 	ActiveNodes int64 `json:"activeNodes"`
+	// True while the cluster's agent has an update installed that it restarts onto once no sessions, SSH connections, file transfers or port forwards run through it.
+	AgentUpdatePending *bool `json:"agentUpdatePending,omitempty"`
 	// The agent version currently reported for this cluster. Empty when no agent is reporting.
 	AgentVersion        *string           `json:"agentVersion,omitempty"`
 	AllocationThreshold *CrossedThreshold `json:"allocationThreshold,omitempty"`
@@ -7142,6 +7314,8 @@ type GeneralCluster struct {
 	DisplayName *string `json:"displayName"`
 	// Whether the cluster is favorited by the user.
 	Favorite bool `json:"favorite"`
+	// Cloud-cluster only, single-cluster reads: whether the network's cloud account is a government cloud account.
+	GovCloud *bool `json:"govCloud,omitempty"`
 	// The group which is responsible for billing.
 	Group *string `json:"group,omitempty"`
 	// The unique identifier of the resource.
@@ -7291,6 +7465,15 @@ type GetOrgSidebarOutputBody struct {
 	DefaultSidebar []string `json:"defaultSidebar"`
 }
 
+type GetPlatformUpgradeNotesOutputBody struct {
+	// Whether entries has every release's notes. Only stable releases have notes, so it is false for a canary release, and when the running version isn't known yet.
+	Complete bool `json:"complete"`
+	// The release notes after from up to and including to, newest first.
+	Entries []ReleaseNote `json:"entries"`
+	// The version the platform runs, whose own notes are left out.
+	From *string `json:"from,omitempty"`
+}
+
 type GetReadmeOutputBody struct {
 	// The file's contents, truncated at 100KB.
 	Markdown string `json:"markdown"`
@@ -7386,6 +7569,8 @@ type GitLabServer struct {
 	// Whether the application secret is stored.
 	ClientSecretConfigured bool      `json:"clientSecretConfigured"`
 	CreatedAt              time.Time `json:"createdAt"`
+	// Username of the platform user who served this host as an endpoint when the server was registered, when one did.
+	EndpointOwner *string `json:"endpointOwner,omitempty"`
 	// Hostname repository URLs are matched against.
 	Host string `json:"host"`
 	// Unique identifier of the server registration.
@@ -9461,6 +9646,12 @@ type ImageContent struct {
 	Width        *int64  `json:"width,omitempty"`
 }
 
+type ImageRef struct {
+	Mime        *string `json:"mime,omitempty"`
+	Path        string  `json:"path"`
+	Placeholder string  `json:"placeholder"`
+}
+
 type ImportResourceBody struct {
 	// Check the import and list the owner's resource groups without importing.
 	DryRun bool `json:"dryRun"`
@@ -9957,9 +10148,9 @@ type KubernetesMetricEntry struct {
 
 type KubernetesPwCode struct {
 	AgentSandbox KubernetesPwCodeAgentSandbox `json:"agentSandbox"`
-	// Set when turning pw code off. False when the platform's agent-sandbox stayed because a Sandbox was left; turning pw code off again removes it. Unset when it stayed because pw code is on for the same cluster in another organization, which removes it when it turns pw code off, and when the cluster runs its own agent-sandbox.
+	// Set when turning piko off. False when the platform's agent-sandbox stayed because a Sandbox was left; turning piko off again removes it. Unset when it stayed because piko is on for the same cluster in another organization, which removes it when it turns piko off, and when the cluster runs its own agent-sandbox.
 	AgentSandboxRemoved *bool `json:"agentSandboxRemoved,omitempty"`
-	// pw code sessions may run on the cluster.
+	// piko sessions may run on the cluster.
 	Enabled bool `json:"enabled"`
 	// The namespaces sessions run in.
 	Namespaces []KubernetesPwCodeNamespace `json:"namespaces"`
@@ -9968,7 +10159,7 @@ type KubernetesPwCode struct {
 type KubernetesPwCodeAgentSandbox struct {
 	// The platform installed agent-sandbox; otherwise the cluster runs its own.
 	InstalledByPlatform bool `json:"installedByPlatform"`
-	// The platform reached the cluster to check on agent-sandbox or, turning pw code off, to delete its sessions and what the platform installed. False after turning off means all of it stayed; turning pw code off again removes it.
+	// The platform reached the cluster to check on agent-sandbox or, turning piko off, to delete its sessions and what the platform installed. False after turning off means all of it stayed; turning piko off again removes it.
 	Reachable bool `json:"reachable"`
 	// The cluster serves Sandboxes, and the platform's agent-sandbox controller runs.
 	Ready bool `json:"ready"`
@@ -10568,7 +10759,7 @@ type LoginSessionResponse struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// Client user agent at login.
 	UserAgent *string `json:"userAgent,omitempty"`
-	// For a workload acting for the user, what runs it: the agent on an existing cluster, or a workspace.
+	// For a workload acting for the user, what runs it: the agent on an existing cluster, a node of a cloud cluster, or a workspace.
 	WorkloadKind *string `json:"workloadKind,omitempty"`
 }
 
@@ -10772,7 +10963,7 @@ type ManagedFilesystem struct {
 }
 
 type ManagedNode struct {
-	// Transient agent-update state (updating, failed)
+	// Transient agent-update state (updating, failed, or pending for an update installed that the agent restarts onto once nothing runs through it)
 	AgentUpdateStatus *string `json:"agentUpdateStatus,omitempty"`
 	// Agent version last reported via heartbeat
 	AgentVersion *string `json:"agentVersion,omitempty"`
@@ -10847,7 +11038,7 @@ type ManagedNodeSettings struct {
 type ManagedNodeUpgradeResult struct {
 	Detail   *string `json:"detail,omitempty"`
 	Hostname string  `json:"hostname"`
-	// Per-node outcome
+	// Per-node outcome. pending is an agent that installs the update and restarts onto it once nothing runs through it.
 	Result string `json:"result"`
 }
 
@@ -11183,11 +11374,13 @@ type ModelEntry struct {
 	// USD per prompt token written to the provider's prompt cache; 0 means cache writes are free
 	CacheWriteRate *float64 `json:"cache_write_rate,omitempty"`
 	// USD per prompt token served from the provider's prompt cache; 0 means cache reads are free
-	CachedInputRate   *float64 `json:"cached_input_rate,omitempty"`
-	ContextWindow     *int64   `json:"context_window,omitempty"`
-	Created           int64    `json:"created"`
-	ID                string   `json:"id"`
-	InputRate         *float64 `json:"input_rate,omitempty"`
+	CachedInputRate *float64 `json:"cached_input_rate,omitempty"`
+	ContextWindow   *int64   `json:"context_window,omitempty"`
+	Created         int64    `json:"created"`
+	ID              string   `json:"id"`
+	InputRate       *float64 `json:"input_rate,omitempty"`
+	// The connection's owner added this model by name, so the platform could not check it against the provider's own list
+	Manual            *bool    `json:"manual,omitempty"`
 	Name              *string  `json:"name,omitempty"`
 	Object            string   `json:"object"`
 	OutputRate        *float64 `json:"output_rate,omitempty"`
@@ -11335,6 +11528,8 @@ type Network struct {
 	DNSZoneID   *string `json:"dnsZoneId,omitempty"`
 	// The DNS zone name associated with the network.
 	DnszoneName string `json:"dnszoneName"`
+	// Whether the network's cloud account is a government cloud account.
+	GovCloud *bool `json:"govCloud,omitempty"`
 	// IAM instance profile name or ARN that instances launched on the network run with (AWS only).
 	IamInstanceProfile *string `json:"iamInstanceProfile,omitempty"`
 	// The network ID.
@@ -12231,13 +12426,13 @@ type OrgBillingSettings struct {
 }
 
 type OrgCodeSettings struct {
-	// Messages pw code shows when it starts, one at random each launch. Control characters other than newlines are removed, and blank ones are dropped.
+	// Messages piko shows when it starts, one at random each launch. Control characters other than newlines are removed, and blank ones are dropped.
 	Announcements []string `json:"announcements,omitempty"`
-	// Whether pw code installs the platform's newer pw on members' computers by itself. Replaces each member's own autoUpdate setting, on every operating system. pw code never updates pw on a computer that runs a pw agent.
+	// Whether piko installs the platform's newer pw on members' computers by itself. Replaces each member's own autoUpdate setting, on every operating system. piko never updates pw on a computer that runs a pw agent.
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 	// Disable Claude Code accounts, subscription models, and execution, even when Claude Code is installed on the agent host. Members cannot override an organization restriction.
 	DisableClaudeCode *bool `json:"disableClaudeCode,omitempty"`
-	// Add pw code's Co-Authored-By trailer to the commits it makes and its attribution line to the pull requests it opens. Replaces each member's own includeCoAuthoredBy setting.
+	// Add piko's Co-Authored-By trailer to the commits it makes and its attribution line to the pull requests it opens. Replaces each member's own includeCoAuthoredBy setting.
 	IncludeCoAuthoredBy *bool                `json:"includeCoAuthoredBy,omitempty"`
 	Sandbox             *SandboxRequirements `json:"sandbox,omitempty"`
 }
@@ -12808,6 +13003,15 @@ type PendingConsentOutputBody struct {
 	Scopes []string `json:"scopes"`
 }
 
+type PendingMessage struct {
+	ImageRefs []ImageRef     `json:"imageRefs,omitempty"`
+	Images    []ImageContent `json:"images,omitempty"`
+	NoteID    *string        `json:"noteId,omitempty"`
+	Pastes    []PasteView    `json:"pastes,omitempty"`
+	Text      string         `json:"text"`
+	TurnID    *string        `json:"turnId,omitempty"`
+}
+
 type PendingNativeSignIn struct {
 	// Username of the account the app will be signed in to
 	Account string `json:"account"`
@@ -12920,6 +13124,8 @@ type PlatformNotificationSettings struct {
 type PlatformSettings struct {
 	// The platform-wide authentication methods available.
 	AvailableAuthMethods []string `json:"availableAuthMethods"`
+	// Show a dot on the user menu while the changelog has releases the user hasn't opened. On when never set.
+	ChangelogDot *bool `json:"changelogDot,omitempty"`
 	// Indicates if custom session domains are configured on the platform.
 	CustomDomainsEnabled bool `json:"customDomainsEnabled"`
 	// Indicates if the onboarding flow is enabled for new users.
@@ -13015,8 +13221,6 @@ type PlatformSettingsAdmin struct {
 	AppName *string `json:"appName,omitempty"`
 	// Lifetime in minutes of bucket mount credentials (AWS STS tokens, Azure SAS tokens and service principals). Default 720 (12 hours).
 	BucketTokenTTLMinutes int64 `json:"bucketTokenTtlMinutes"`
-	// Whether cluster agents, managed cluster nodes included, may send their heartbeat, cloud cluster agents their node management, node facts, filesystem, orphan and notification requests, and durable workers their task claims, lease renewals and results, over their tunnel instead of HTTP. On by default; turning it off sends every agent back to HTTP by its next request, and turning it back on brings them back to the tunnel within about five minutes.
-	ClusterSyncEnabled bool `json:"clusterSyncEnabled"`
 	// Indicates if k8s PVC should be created for workspaces.
 	Createk8sPvc *bool `json:"createk8sPVC,omitempty"`
 	// Indicates if user files should be deleted when their account is deleted.
@@ -13026,6 +13230,8 @@ type PlatformSettingsAdmin struct {
 	DurableExecutionEnabled bool `json:"durableExecutionEnabled"`
 	// Indicates if the onboarding flow is enabled for new users.
 	EnableOnboarding bool `json:"enableOnboarding"`
+	// IAM instance profile ARNs vetted to give no way to root on the nodes that run with them. Any user on an AWS node can read its instance profile's credentials, so pw on a cloud cluster signs in only where the cluster's network has no instance profile or one on this list.
+	ExemptIamInstanceProfiles []string `json:"exemptIamInstanceProfiles"`
 	// Whether GCS bucket HMAC keys are rotated automatically. Off by default: agents older than 7.78.0 never pick up a rotated key, so pair this with minimumAgentVersion.
 	GcsHmacRotationEnabled bool `json:"gcsHmacRotationEnabled"`
 	// Hours the previous GCS HMAC key stays active after rotation so mounts can refresh. Default 24.
@@ -13089,6 +13295,56 @@ type PlatformSettingsAdmin struct {
 	WorkflowRunTokensEnabled bool `json:"workflowRunTokensEnabled"`
 	// Minimum age in days a user workspace container must reach before the hourly scale-down job stops it. 0 scales down regardless of age. Default 7.
 	WorkspaceScaleDownMinAgeDays int64 `json:"workspaceScaleDownMinAgeDays"`
+}
+
+type PlatformUpgradeRequestResult struct {
+	// started while its upgrade runs, or waits to try again after a registry or the Kubernetes API didn't answer; then succeeded, failed, or rolledBack when it failed and was rolled back. refused when the upgrader turned it down before changing anything.
+	Outcome string `json:"outcome"`
+	// Why it failed, rolled back or was refused, in English.
+	Reason *string `json:"reason,omitempty"`
+	// The requested version.
+	Version string `json:"version"`
+}
+
+type PlatformUpgradeStatus struct {
+	Automatic *AutomaticUpgrades `json:"automatic,omitempty"`
+	// The published versions the platform would upgrade to now, newest first: newer than it runs, within versions, and not failed. checkedAt says when the upgrader listed them. Each version's signature is checked when the platform upgrades to it.
+	AvailableVersions []string `json:"availableVersions,omitempty"`
+	// When the upgrader last listed the published versions.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// The chart version the platform runs.
+	CurrentVersion *string `json:"currentVersion,omitempty"`
+	// The version constraint the chart's values set, which versions replaces when an admin sets it.
+	DefaultVersions *string `json:"defaultVersions,omitempty"`
+	// Whether this install has the upgrader. Everything else is left out without it.
+	Enabled bool `json:"enabled"`
+	// Versions that failed, which the platform doesn't upgrade to again until their failure is cleared.
+	FailedVersions []string `json:"failedVersions,omitempty"`
+	// When the latest upgrade finished.
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	// The version the latest upgrade started from.
+	FromVersion *string `json:"fromVersion,omitempty"`
+	// Whether automatic upgrades are held. Requested upgrades still go ahead.
+	Hold *bool `json:"hold,omitempty"`
+	// The image.tag the install's chart values pin, which an upgrade would keep, so the platform doesn't upgrade itself until it is upgraded once by hand without it.
+	ImageTagPinned *string `json:"imageTagPinned,omitempty"`
+	// What the upgrader's latest run did, or why it did nothing, in English.
+	Message *string `json:"message,omitempty"`
+	// Which preset versions is: stable takes releases, canary takes canary releases too.
+	Preset        *string                       `json:"preset,omitempty"`
+	RequestResult *PlatformUpgradeRequestResult `json:"requestResult,omitempty"`
+	// A version an admin requested that the upgrader hasn't taken up yet, within a minute.
+	RequestedVersion *string `json:"requestedVersion,omitempty"`
+	// When the latest upgrade started.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	// What the latest upgrade did.
+	State *string `json:"state,omitempty"`
+	// The version the latest upgrade went to.
+	ToVersion *string `json:"toVersion,omitempty"`
+	// The version constraint the platform upgrades within.
+	Versions *string `json:"versions,omitempty"`
+	// Whether an admin set versions in place of the chart's, even to the same constraint, so a change to the chart's values has no effect until the default preset removes it.
+	VersionsOverridden bool `json:"versionsOverridden"`
 }
 
 type PlatformWorkspaceDefaultValues struct {
@@ -13658,8 +13914,8 @@ type PublishAwsDiskRequest struct {
 type PublishAwsEfsRequest struct {
 	// Short summary of the item.
 	Description        *string `json:"description,omitempty"`
-	EfsEncrypted       *bool   `json:"efs_encrypted,omitempty"`
 	EfsPerformanceMode *string `json:"efs_performance_mode,omitempty"`
+	Encrypted          *bool   `json:"encrypted,omitempty"`
 	ExportFsType       *string `json:"export_fs_type,omitempty"`
 	// Mark as featured (platform admins only).
 	Featured *bool `json:"featured,omitempty"`
@@ -13960,7 +14216,7 @@ type PublishExistingRequest struct {
 	Jumpnodehost *string `json:"jumpnodehost,omitempty"`
 	// Jump (bastion) user.
 	Jumpnodeuser *string `json:"jumpnodeuser,omitempty"`
-	// Shared key reference (proxycerts or the default workspace key).
+	// Shared key reference (proxycerts, pwcli or the default workspace key).
 	Key *string `json:"key,omitempty"`
 	// Markdown description body.
 	MarkdownRaw *string `json:"markdownRaw,omitempty"`
@@ -14408,7 +14664,7 @@ type PutPlatformAttachedStorage struct {
 }
 
 type PutPwCodeInputBody struct {
-	// Turn pw code on or off for the cluster. Turning it off deletes every session's sandbox and what the platform installed.
+	// Turn piko on or off for the cluster. Turning it off deletes every session's sandbox and what the platform installed.
 	Enabled bool `json:"enabled"`
 }
 
@@ -14830,6 +15086,15 @@ type RegisterNodeOutputBody struct {
 	Organization string `json:"organization"`
 }
 
+type ReleaseNote struct {
+	// Curated release notes as markdown.
+	Content string `json:"content"`
+	// Release date (YYYY-MM-DD).
+	Date string `json:"date"`
+	// Platform release the notes describe.
+	Version string `json:"version"`
+}
+
 type RemotePolicy struct {
 	Managed           *bool  `json:"managed,omitempty"`
 	MaxPermissionMode string `json:"maxPermissionMode"`
@@ -14985,6 +15250,11 @@ type ReportWorkspaceMountStatusInputBody struct {
 
 type ReposOutputBody struct {
 	Repos []RepoListing `json:"repos"`
+}
+
+type RequestPlatformUpgradeInputBody struct {
+	// The version to upgrade to, held or not, inside the window or not.
+	Version string `json:"version"`
 }
 
 type ReservationItem struct {
@@ -16191,6 +16461,11 @@ type SetManagedClusterIconOutputBody struct {
 	ImageURL string `json:"imageUrl"`
 }
 
+type SetMarketplaceIconInputBody struct {
+	// SHA256 hex of a blob already in the caller's thumbnail library.
+	Etag string `json:"etag"`
+}
+
 type SetModesInBody struct {
 	// Switch every account of this cloud instead, up to 500.
 	Csp *string `json:"csp,omitempty"`
@@ -16208,6 +16483,18 @@ type SetOrgLogoOutputBody struct {
 type SetOwnerInputBody struct {
 	// The username of the user to set as organization owner.
 	Username string `json:"username"`
+}
+
+type SetPlatformUpgradeHoldInputBody struct {
+	// true holds automatic upgrades; requested upgrades still go ahead.
+	Hold bool `json:"hold"`
+}
+
+type SetPlatformUpgradeVersionsInputBody struct {
+	// A Helm version constraint, for the custom preset.
+	Constraint *string `json:"constraint,omitempty"`
+	// stable takes releases, canary takes canary releases too, default goes back to the chart's values, and custom takes constraint.
+	Preset string `json:"preset"`
 }
 
 type SetReentryInBody struct {
@@ -16265,6 +16552,12 @@ type SharedGroup struct {
 	Role string `json:"role"`
 }
 
+type Shell struct {
+	Command string    `json:"command"`
+	ID      string    `json:"id"`
+	Started time.Time `json:"started"`
+}
+
 type ShellProgress struct {
 	Lines int64    `json:"lines"`
 	Tail  []string `json:"tail"`
@@ -16298,8 +16591,6 @@ type Slice struct {
 type SMTPConfigResponse struct {
 	// Whether an SMTP server is saved in the admin panel.
 	Configured bool `json:"configured"`
-	// Whether the server's EMAIL_* environment variables set up SMTP. They are used while no SMTP server is saved in the admin panel.
-	EnvironmentConfigured bool `json:"environmentConfigured"`
 	// Address emails are sent from.
 	FromAddress *string `json:"fromAddress,omitempty"`
 	// SMTP server host name.
@@ -16429,7 +16720,7 @@ type StartRunInBody struct {
 type StartSandboxBody struct {
 	// Allocation to bill the session to. Required for org provider models.
 	Allocation *string `json:"allocation,omitempty"`
-	// Name of a Kubernetes cluster of your organization with pw code on.
+	// Name of a Kubernetes cluster of your organization with piko on.
 	Cluster string `json:"cluster"`
 	// Reasoning effort; the sandbox's default is used when empty.
 	Effort *string `json:"effort,omitempty"`
@@ -16518,6 +16809,8 @@ type StorageDetail struct {
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// Whether the storage is favorited by the requesting user.
 	Favorite bool `json:"favorite"`
+	// Whether the storage's cloud account is a government cloud account, which always encrypts at rest.
+	GovCloud *bool `json:"govCloud,omitempty"`
 	// Name of the group the storage bills to.
 	Group *string `json:"group,omitempty"`
 	// Unique identifier of the storage.
@@ -17158,14 +17451,16 @@ type UpdateAiProviderInputBody struct {
 	EnabledModels []string `json:"enabledModels,omitempty"`
 	// Whether the gateway folds the conversation into the final user message
 	FoldHistory *bool `json:"foldHistory,omitempty"`
+	// The enabled models the owner added by name, sent to the provider exactly as typed; each must also be in enabledModels. Omitted, the names still enabled stay marked
+	ManualModels []string `json:"manualModels,omitempty"`
 	// How tool calls reach the provider, for providers whose catalog entry lets them choose
 	ToolCallingMode *string `json:"toolCallingMode,omitempty"`
 }
 
 type UpdateAiProviderPermissionsInputBody struct {
-	// Map of group names to permission
+	// Map of group names to their permissions. In a merge patch, null or false revokes a permission, and a group set to null loses all of its permissions.
 	Groups map[string]map[string]bool `json:"groups"`
-	// Map of permission names to whether to share with entire organization
+	// Map of permission names to whether to share with the entire organization. In a merge patch, null or false revokes.
 	Organization map[string]bool `json:"organization"`
 }
 
@@ -17191,8 +17486,6 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	AppName *string `json:"appName,omitempty"`
 	// Lifetime in minutes of bucket mount credentials (AWS STS tokens, Azure SAS tokens and service principals). Minimum 15 (Vault's STS floor); maximum 720, since an Azure SAS must expire before its cached signing key does.
 	BucketTokenTTLMinutes *int64 `json:"bucketTokenTtlMinutes,omitempty"`
-	// Whether cluster agents may send their heartbeat and other requests over their tunnel instead of HTTP.
-	ClusterSyncEnabled *bool `json:"clusterSyncEnabled,omitempty"`
 	// Whether to create a PVC for k8s workspaces.
 	Createk8sPvc *bool `json:"createk8sPVC,omitempty"`
 	// Whether to delete user files on account deletion.
@@ -17202,6 +17495,8 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	DurableExecutionEnabled *bool `json:"durableExecutionEnabled,omitempty"`
 	// Whether to enable the onboarding flow.
 	EnableOnboarding *bool `json:"enableOnboarding,omitempty"`
+	// IAM instance profile ARNs vetted to give no way to root on the nodes that run with them, replacing the current list. Only full ARNs are accepted, since a profile name means a different role in each AWS account. Removing one ends the pw sign-ins on clusters whose network uses it.
+	ExemptIamInstanceProfiles []string `json:"exemptIamInstanceProfiles,omitempty"`
 	// Whether to enable the forgot password feature.
 	ForgotPasswordEnabled *bool `json:"forgotPasswordEnabled,omitempty"`
 	// Whether GCS bucket HMAC keys are rotated automatically. Agents older than 7.78.0 never pick up a rotated key, so pair this with minimumAgentVersion.
@@ -17283,9 +17578,9 @@ type UpdateAllocationPeriodInputBody struct {
 }
 
 type UpdateAllocationPermissionsInputBody struct {
-	// Map of group names to permission
+	// Map of group names to their permissions. In a merge patch, null or false revokes a permission, and a group set to null loses all of its permissions.
 	Groups map[string]map[string]bool `json:"groups"`
-	// Map of permission names to whether to share with entire organization
+	// Map of permission names to whether to share with the entire organization. In a merge patch, null or false revokes.
 	Organization map[string]bool `json:"organization"`
 }
 
@@ -17367,9 +17662,9 @@ type UpdateHealthMonitoringSettingsInputBody struct {
 }
 
 type UpdateInstancePermissionsInputBody struct {
-	// Map of group names to permissions
+	// Map of group names to their permissions. In a merge patch, null or false revokes a permission, and a group set to null loses all of its permissions.
 	Groups map[string]map[string]bool `json:"groups"`
-	// Map of permission names to whether to share with entire organization
+	// Map of permission names to whether to share with the entire organization. In a merge patch, null or false revokes.
 	Organization map[string]bool `json:"organization"`
 }
 
@@ -17406,9 +17701,9 @@ type UpdateManagedClusterOutputBody struct {
 }
 
 type UpdateManagedClusterPermissionsInputBody struct {
-	// Map of group names to permission
+	// Map of group names to their permissions. In a merge patch, null or false revokes a permission, and a group set to null loses all of its permissions.
 	Groups map[string]map[string]bool `json:"groups"`
-	// Map of permission names to whether to share with entire organization
+	// Map of permission names to whether to share with the entire organization. In a merge patch, null or false revokes.
 	Organization map[string]bool `json:"organization"`
 }
 
@@ -17571,9 +17866,9 @@ type UpdateResourceGroupInputBody struct {
 }
 
 type UpdateResourceGroupPermissionsInputBody struct {
-	// Map of group names to permissions
+	// Map of group names to their permissions. In a merge patch, null or false revokes a permission, and a group set to null loses all of its permissions.
 	Groups map[string]map[string]bool `json:"groups"`
-	// Map of permission names to whether to share with entire organization
+	// Map of permission names to whether to share with the entire organization. In a merge patch, null or false revokes.
 	Organization map[string]bool `json:"organization"`
 }
 
@@ -17699,10 +17994,19 @@ type UpgradeAgentResponseBody struct {
 	AgentVersion  string `json:"agentVersion"`
 	Dispatched    bool   `json:"dispatched"`
 	TargetVersion string `json:"targetVersion"`
+	// The agent installs the update now and restarts onto it once no sessions, SSH connections, file transfers or port forwards run through it, which may be at once.
+	WhenIdle bool `json:"whenIdle"`
+}
+
+type UpgradeFleetAgentsBody struct {
+	// Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.
+	Force *bool `json:"force,omitempty"`
+	// Only these agents, by the row ids the agents list reports, whether or not they are behind the platform version. Omit for every reporting agent that is behind it.
+	Ids []string `json:"ids,omitempty"`
 }
 
 type UpgradeFleetAgentsOutputBody struct {
-	// One outcome per reporting agent that was behind the platform version.
+	// One outcome per reporting agent that was behind the platform version, or per agent asked for by id.
 	Results []FleetUpgradeResult `json:"results"`
 	// Version the agents were told to update to.
 	TargetVersion string `json:"targetVersion"`
@@ -17711,6 +18015,17 @@ type UpgradeFleetAgentsOutputBody struct {
 type UpgradeManagedClusterAgentsOutputBody struct {
 	Results       []ManagedNodeUpgradeResult `json:"results"`
 	TargetVersion string                     `json:"targetVersion"`
+}
+
+type UpgradeWindow struct {
+	// The days a window starts on, or every day when left out.
+	Days []string `json:"days,omitempty"`
+	// When the window ends, as HH:MM, the next day when it is before start.
+	End *string `json:"end,omitempty"`
+	// When the window starts, as HH:MM. Left out with end for the whole day.
+	Start *string `json:"start,omitempty"`
+	// The IANA time zone of start and end.
+	TimeZone string `json:"timeZone"`
 }
 
 type UploadManagedClusterIconOutputBody struct {
@@ -17885,6 +18200,8 @@ type UserResource struct {
 }
 
 type UserSettings struct {
+	// Show a dot on the user menu while the changelog has releases the user hasn't opened. On when never set.
+	ChangelogDot *bool `json:"changelogDot,omitempty"`
 	// User's preferred language
 	Language *string `json:"language,omitempty"`
 	// Ordered products-sidebar pins. A provided array replaces the stored one.
@@ -19427,6 +19744,18 @@ func (u *ClusterCreate) UnmarshalJSON(data []byte) error {
 		}
 		return nil
 	}
+}
+
+type UploadAgentMachineImageFileBody struct {
+	// The image, up to 6MiB. Its part's Content-Type names its type.
+	File FormFile `json:"file"`
+}
+
+type UploadAgentSessionImageFileBody struct {
+	// The image, up to 6MiB. Its part's Content-Type names its type.
+	File FormFile `json:"file"`
+	// The N of the [Image #N] placeholder the message names the image by. It also names the saved file, so reusing one replaces that image.
+	Seq int64 `json:"seq"`
 }
 
 type UploadMarketplaceIconBody struct {

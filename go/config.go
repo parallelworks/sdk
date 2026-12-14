@@ -2,11 +2,14 @@ package parallelworks
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -31,9 +34,12 @@ var (
 	// ErrContextIsWorkload is a credential that would replace a workload `pw agent enroll` registered, whose
 	// registration and key `pw agent disconnect` must remove first.
 	ErrContextIsWorkload = errors.New("that context is an enrolled workload; disconnect it first with pw agent disconnect")
+	// ErrSudoWouldLockOut is a save run as root through sudo that would leave a root-owned credentials file in another user's directory.
+	ErrSudoWouldLockOut = errors.New("refusing to write the credentials file as root into another user's directory: a root-owned file would lock them out of pw; run it without sudo")
 )
 
 // Identity represents a saved authentication context in the credentials file.
+// Fields of the file it doesn't model are kept and written back unchanged.
 type Identity struct {
 	ApiKey        string `json:"apikey,omitempty"`
 	Token         string `json:"token,omitempty"`
@@ -47,6 +53,18 @@ type Identity struct {
 	// Workload is the state of a workload `pw agent enroll` registered, which
 	// signs in with its own key; kept opaque for the same reason.
 	Workload json.RawMessage `json:"workload,omitempty"`
+
+	extra map[string]json.RawMessage
+}
+
+func (id Identity) MarshalJSON() ([]byte, error) {
+	type plain Identity
+	return marshalWithUnknown(plain(id), id.extra)
+}
+
+func (id *Identity) UnmarshalJSON(data []byte) error {
+	type plain Identity
+	return unmarshalWithUnknown(data, (*plain)(id), &id.extra)
 }
 
 // renewedByCLI reports a context whose access token the pw CLI renews.
@@ -85,13 +103,87 @@ func (id *Identity) Username() string {
 	return strings.TrimPrefix(subject, "user:")
 }
 
-// CredentialConfig represents the PW credentials file at ~/pw/.credentials.
+// CredentialConfig represents the PW credentials file at ~/.config/pw/credentials.
+// Fields of the file it doesn't model, such as the pw CLI's cached bucket
+// credentials, are kept and written back unchanged.
 type CredentialConfig struct {
 	Identities      map[string]Identity `json:"identities"`
 	CurrentIdentity string              `json:"currentIdentity"`
 
 	// path is the file path this config was loaded from (not serialized)
-	path string `json:"-"`
+	path  string `json:"-"`
+	extra map[string]json.RawMessage
+}
+
+func (c CredentialConfig) MarshalJSON() ([]byte, error) {
+	type plain CredentialConfig
+	return marshalWithUnknown(plain(c), c.extra)
+}
+
+func (c *CredentialConfig) UnmarshalJSON(data []byte) error {
+	type plain CredentialConfig
+	return unmarshalWithUnknown(data, (*plain)(c), &c.extra)
+}
+
+// unmarshalWithUnknown decodes data into known, a struct, and the members none of its fields take into extra.
+func unmarshalWithUnknown(data []byte, known any, extra *map[string]json.RawMessage) error {
+	if err := json.Unmarshal(data, known); err != nil {
+		return err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	fields := reflect.TypeOf(known).Elem()
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "" {
+			name = field.Name
+		}
+		for member := range members {
+			// encoding/json matches a member to a field case-insensitively.
+			if strings.EqualFold(member, name) {
+				delete(members, member)
+			}
+		}
+	}
+	*extra = nil
+	if len(members) > 0 {
+		*extra = members
+	}
+	return nil
+}
+
+// marshalWithUnknown encodes known, then extra's members in name order.
+func marshalWithUnknown(known any, extra map[string]json.RawMessage) ([]byte, error) {
+	data, err := json.Marshal(known)
+	if err != nil || len(extra) == 0 {
+		return data, err
+	}
+	names := make([]string, 0, len(extra))
+	for name := range extra {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := bytes.NewBuffer(data[:len(data)-1])
+	for _, name := range names {
+		if out.Len() > 1 {
+			out.WriteByte(',')
+		}
+		key, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(extra[name])
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
 }
 
 // ContextInfo represents information about a context for display.
@@ -111,62 +203,51 @@ func DefaultCredentialConfigPath() (string, error) {
 	if override := os.Getenv("PW_CREDENTIALS_DIR"); override != "" {
 		return filepath.Join(override, credentialsFileName), nil
 	}
-	base, err := xdgConfigHome()
+	base, err := xdgHome("XDG_CONFIG_HOME", ".config")
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(base, pwDirectoryName, xdgCredentialsName), nil
 }
 
-func legacyCredentialConfigPath() (string, error) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("unable to get home directory: %w", err)
-	}
-	return filepath.Join(homeDir, pwDirectoryName, credentialsFileName), nil
-}
-
-func xdgConfigHome() (string, error) {
-	if v := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(v) {
+func xdgHome(envVar, inHome string) (string, error) {
+	if v := os.Getenv(envVar); filepath.IsAbs(v) {
 		return v, nil
 	}
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("unable to get home directory: %w", err)
 	}
-	return filepath.Join(homeDir, ".config"), nil
+	return filepath.Join(homeDir, inHome), nil
 }
 
-// LoadCredentialConfig reads the credentials file from the default (XDG) path,
-// falling back to reading the legacy ~/pw/.credentials. The SDK never moves the
-// file; the CLI owns migration.
+// LoadCredentialConfig reads the credentials file from DefaultCredentialConfigPath.
 func LoadCredentialConfig() (*CredentialConfig, error) {
 	path, err := DefaultCredentialConfigPath()
 	if err != nil {
 		return nil, err
-	}
-	if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) && os.Getenv("PW_CREDENTIALS_DIR") == "" {
-		if legacy, lerr := legacyCredentialConfigPath(); lerr == nil {
-			if _, lstatErr := os.Stat(legacy); lstatErr == nil {
-				return LoadCredentialConfigFrom(legacy)
-			}
-		}
 	}
 	return LoadCredentialConfigFrom(path)
 }
 
 // LoadCredentialConfigFrom reads the credentials file from a specific path.
 func LoadCredentialConfigFrom(path string) (*CredentialConfig, error) {
+	cfg, _, err := readCredentialConfig(path)
+	return cfg, err
+}
+
+// readCredentialConfig also reports whether the file held a config, rather than being missing, empty or unparseable.
+func readCredentialConfig(path string) (*CredentialConfig, bool, error) {
 	cfg := &CredentialConfig{path: path}
 
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// No file — return empty config
 		cfg.Identities = make(map[string]Identity)
-		return cfg, nil
+		return cfg, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Treat empty, whitespace-only, or unparseable files the same as a missing
@@ -176,21 +257,21 @@ func LoadCredentialConfigFrom(path string) (*CredentialConfig, error) {
 	// via the atomic write path.
 	if len(bytes.TrimSpace(data)) == 0 {
 		cfg.Identities = make(map[string]Identity)
-		return cfg, nil
+		return cfg, false, nil
 	}
 
 	if err := json.Unmarshal(data, cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: credentials file (%s) is unparseable, treating as missing; re-authenticate with 'pw auth' to recover\n", path)
-		cfg.Identities = make(map[string]Identity)
-		return cfg, nil
+		cfg = &CredentialConfig{path: path, Identities: make(map[string]Identity)}
+		return cfg, false, nil
 	}
 	if cfg.Identities == nil {
 		cfg.Identities = make(map[string]Identity)
 	}
-	return cfg, nil
+	return cfg, true, nil
 }
 
-// Save writes the config back to its original path.
+// Save writes the config back to its original path, as SaveTo does.
 func (c *CredentialConfig) Save() error {
 	if c.path == "" {
 		path, err := DefaultCredentialConfigPath()
@@ -202,31 +283,70 @@ func (c *CredentialConfig) Save() error {
 	return c.SaveTo(c.path)
 }
 
-// SaveTo writes the config to a specific path.
+// SaveTo writes the config's contexts and current context to path while
+// holding the lock the pw CLI takes to write the file. Fields CredentialConfig
+// doesn't model are kept as the file has them now. The contexts are written as
+// they are in c, so a context pw changed since c was loaded, such as a sign-in
+// it renewed, is put back; UpdateCredentialConfig changes the file without that race.
 func (c *CredentialConfig) SaveTo(path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	return updateCredentialFile(context.Background(), path, func(latest *CredentialConfig, read bool) error {
+		latest.Identities, latest.CurrentIdentity = c.Identities, c.CurrentIdentity
+		if !read {
+			latest.extra = c.extra
+		}
+		return nil
+	})
+}
+
+// writeCredentialFile replaces path with a 0600 file holding cfg, keeping the owner of the file it replaces.
+func writeCredentialFile(path string, cfg *CredentialConfig) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
 		return err
 	}
 
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
+	dirPath, name := filepath.Dir(path), filepath.Base(path)
+	// One handle on the directory from the owner check to the rename, so swapping it or a parent mid-write can't land the kept owner's file elsewhere.
+	dir, openErr := os.OpenRoot(dirPath)
+	var uid, gid int
+	var keepOwner bool
+	if openErr == nil {
+		defer dir.Close()
+		uid, gid, keepOwner = replacementOwner(os.Geteuid(), dir, name)
+	}
+	// A file a write under sudo left owned by root would lock its user out of pw.
+	if !keepOwner && sudoWouldLockOut(os.Geteuid(), os.Getenv("SUDO_USER"), dirPath) {
+		return ErrSudoWouldLockOut
+	}
+	if openErr != nil {
+		if err := os.MkdirAll(dirPath, 0700); err != nil {
+			return err
+		}
+		if dir, err = os.OpenRoot(dirPath); err != nil {
+			return err
+		}
+		defer dir.Close()
 	}
 
 	// Write atomically: write to a temp file in the same dir, fsync, then rename.
 	// A crash mid-write would otherwise leave the credentials file truncated or
 	// partially written, which fails json.Unmarshal on the next read.
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp.*")
+	tmpName := name + ".tmp." + rand.Text()
+	tmp, err := dir.OpenFile(tmpName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = dir.Remove(tmpName) }()
 
 	if err := tmp.Chmod(0600); err != nil {
 		tmp.Close()
 		return err
+	}
+	if keepOwner {
+		if err := tmp.Chown(uid, gid); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
@@ -239,7 +359,7 @@ func (c *CredentialConfig) SaveTo(path string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpPath, path)
+	return dir.Rename(tmpName, name)
 }
 
 // resolveOptions holds options for identity resolution.
@@ -489,6 +609,11 @@ func (c *CredentialConfig) DeleteContext(name string, force bool) (newCurrent st
 
 // UpsertContext creates or updates a context.
 // If contextName is empty, uses canonicalName matching to find the right context.
+// To save it, call it through UpdateCredentialConfig:
+//
+//	err := parallelworks.UpdateCredentialConfig(ctx, func(cfg *parallelworks.CredentialConfig) error {
+//		return cfg.UpsertContext("", canonicalName, server, org, credential)
+//	})
 func (c *CredentialConfig) UpsertContext(contextName, canonicalName, server, org, credential string) error {
 	if c.Identities == nil {
 		c.Identities = make(map[string]Identity)
@@ -637,6 +762,11 @@ func NewClientFromCredentialConfig(opts ...any) (*Client, error) {
 	}
 
 	return NewClient(host, append([]ClientOption{WithAuth(auth)}, clientOpts...)...), nil
+}
+
+// Auth returns the provider that authenticates the client's requests, nil when it sends no credential.
+func (c *Client) Auth() AuthProvider {
+	return c.auth
 }
 
 // PlatformHost returns the hostname from the client's base URL (without protocol prefix).
