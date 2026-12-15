@@ -4,20 +4,22 @@ Official Go client for the Parallel Works ACTIVATE platform API.
 
 ## Requirements
 
-- Go 1.18 or later
+- Go 1.25 or later
 
 ## Installation
 
 ```bash
-go get github.com/parallelworks/sdk/go/v7
+go get github.com/parallelworks/sdk/go/v8
 ```
+
+The module path ends in the SDK's major version, which follows the platform's. To move from v7 to v8, change your imports from `github.com/parallelworks/sdk/go/v7` to `github.com/parallelworks/sdk/go/v8`.
 
 ## Quick Start
 
 The simplest way to create a client — just pass your credential:
 
 ```go
-import parallelworks "github.com/parallelworks/sdk/go/v7"
+import parallelworks "github.com/parallelworks/sdk/go/v8"
 
 // The platform host is automatically extracted from your credential
 client, err := parallelworks.NewClientFromCredential(os.Getenv("PW_API_KEY"))
@@ -41,6 +43,58 @@ client, err := parallelworks.NewClientFromCredentialConfig()
 The credential is picked as the `pw` CLI picks it: `PW_API_KEY`, then `WithContext`, `PW_CONTEXT`, and the current context. A signed-in context stays signed in: the client runs `pw auth token --print -o json` for an access token, reads its lifetime from the response (an RFC 6749 token response), and runs it again a minute before the token expires, the way a Kubernetes exec credential plugin or an AWS `credential_process` works, so only the `pw` CLI ever rotates the sign-in's refresh token. `WithCLICommand` and `WithCLITimeout` set the `pw` executable (default `pw` on `PATH`) and how long one run may take (default one minute). Without `pw` on `PATH`, requests fail with `ErrSignInExpired`.
 
 For unattended jobs such as CI, use an API key in `PW_API_KEY` instead.
+
+### Signing in without running `pw`
+
+`LoginOAuth` opens a browser or asks for a device code, verifies the user and organization, and saves the sign-in as the current context that `pw` and the SDK share. For a terminal without a browser:
+
+```go
+subject, err := parallelworks.LoginOAuth(ctx, parallelworks.OAuthLoginOptions{
+    Host:       "cloud.parallel.works",
+    HTTPClient: parallelworks.NewPlatformHTTPClient(platformhttp.Config{}),
+    Keychain:   keychain, // Your OAuthKeychain adapter.
+    Device:     true,
+})
+```
+
+For browser sign-in, leave `Device` false and supply `OpenBrowser` to start a browser and return immediately. If the opener is nil or returns false, the SDK uses a device code. Prompts and warnings go to standard error unless you supply `Out`, `OnBrowserURL` or `OnDeviceCode`. Show sign-in links and codes to the user, never in logs.
+
+A nil `Keychain` permits plain-text refresh tokens in the credentials file. The SDK does not fall back to a file when keychain storage fails or replace a keychain-backed login with a file-backed one. For an API key or token, call `subject, organization, err := parallelworks.VerifyCredential(ctx, opts.Host, credential, opts.HTTPClient)`. On success, pass the raw results to `parallelworks.SaveCredential(ctx, opts, subject, organization, credential)`. Replacing a saved OAuth login attempts to revoke the old session after saving the new one.
+
+### Renewing a saved sign-in without running `pw`
+
+Use `NewOAuthAuth` to share an existing `pw auth login` with the CLI without calling it. Use the sign-in's own host for API requests:
+
+```go
+httpClient := parallelworks.NewPlatformHTTPClient(platformhttp.Config{})
+auth, err := parallelworks.NewOAuthAuth(parallelworks.OAuthOptions{
+    HTTPClient: httpClient,
+    Keychain:   keychain, // Your OAuthKeychain adapter, or nil for file-backed sign-ins.
+})
+if err != nil {
+    return err
+}
+client := parallelworks.NewClient("https://"+auth.PlatformHost(),
+    parallelworks.WithHTTPClient(httpClient), parallelworks.WithAuth(auth))
+```
+
+`OAuthOptions.Context` selects a login, defaulting to `PW_CONTEXT` and then the current context. `PW_API_KEY` and `PW_PLATFORM_HOST` do not override it. The provider follows context renames but returns `ErrSignInExpired` if the login is removed or replaced. If you already resolved an identity, use `auth.MatchesIdentity(id)` to check that the provider opened that same login. It does not renew API keys or workload registrations.
+
+`auth.Token(ctx)` and authenticated requests renew the login under the same locks as `pw`. Both processes must use the same credentials and cache directories. Let an in-flight renewal finish before exiting so the SDK can save the new refresh token. For keychain-backed logins, supply a concurrency-safe adapter with bounded calls to the OS credential store. If that store is unavailable, the SDK never copies its refresh token to disk.
+
+`next, revokeErr, err := auth.SignOut(ctx, force)` removes this login locally and then revokes its refresh token or, if the refresh chain ended, its last access token. Pass `true` to allow removing the current context. If `err` is nil, local removal succeeded; check `revokeErr` separately for any failure to revoke the token or delete the keychain entry.
+
+### Saving a Context
+
+`UpdateCredentialConfig` changes the credentials file as it is on disk and saves it while holding the lock the `pw` CLI takes to write it, so neither undoes what the other wrote meanwhile, such as a sign-in `pw` renewed:
+
+```go
+err := parallelworks.UpdateCredentialConfig(ctx, func(cfg *parallelworks.CredentialConfig) error {
+    return cfg.UpsertContext("", canonicalName, server, org, apiKey)
+})
+```
+
+Fields of the file the SDK doesn't model, such as the bucket credentials `pw` caches, are written back unchanged. `Save` and `SaveTo` take the same lock and keep those fields too, but write the contexts as they were loaded.
 
 ### Automatic Host Detection
 
@@ -102,6 +156,26 @@ client := parallelworks.NewClient(
     parallelworks.WithMiddleware(loggingMiddleware),
 )
 ```
+
+### Platform proxy and DoD certificates
+
+To use the same network settings as the `pw` CLI, pass a platform HTTP client to the SDK:
+
+```go
+import (
+    parallelworks "github.com/parallelworks/sdk/go/v8"
+    "github.com/parallelworks/sdk/go/v8/platformhttp"
+)
+
+httpClient := parallelworks.NewPlatformHTTPClient(platformhttp.Config{})
+client, err := parallelworks.NewClientFromCredentialConfig(parallelworks.WithHTTPClient(httpClient))
+```
+
+Use this client only for the platform. It trusts the system and DoD certificate authorities and refuses redirects off the platform or ones that change the request method. Its timeout is 30 seconds. Set `httpClient.Timeout = 0` before first use for streaming requests.
+
+`PW_PLATFORM_PROXY_HOST` is a list of `host:port` addresses separated by semicolons or commas. When set, the client dials a platform proxy instead of the request address and uses `PW_PLATFORM_PROXY_TLS_NAME` if set. Addresses published by the controller in `~/.local/state/pw/.proxy_addrs` are tried after the configured ones, or after a direct connection fails if none are configured. With no platform proxy, standard HTTP proxy settings apply.
+
+`config.DialContext()` gives non-HTTP platform connections the same route. Rebuild the transport when `config.Key()` changes. The SDK does not read `PW_INSECURE_TLS`; only set `config.InsecureTLS` for testing, since it disables certificate verification. Existing SDK clients keep their usual defaults.
 
 ### Retry
 

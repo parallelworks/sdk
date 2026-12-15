@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@parallelworks/client)](https://www.npmjs.com/package/@parallelworks/client)
 [![PyPI](https://img.shields.io/pypi/v/parallelworks-client)](https://pypi.org/project/parallelworks-client/)
-[![Go Reference](https://pkg.go.dev/badge/github.com/parallelworks/sdk/go/v7.svg)](https://pkg.go.dev/github.com/parallelworks/sdk/go/v7)
+[![Go Reference](https://pkg.go.dev/badge/github.com/parallelworks/sdk/go/v8.svg)](https://pkg.go.dev/github.com/parallelworks/sdk/go/v8)
 [![API Docs](https://img.shields.io/badge/API_Docs-parallelworks.com-1099E3?style=flat-square&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NC4yOSA2NC4yOSI+PGRlZnM+PHN0eWxlPi5jbHMtMXtmaWxsOm5vbmU7c3Ryb2tlOiMxMDk5RTM7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLXdpZHRoOjMuMnB4O308L3N0eWxlPjwvZGVmcz48ZyBpZD0iTGF5ZXJfMiIgZGF0YS1uYW1lPSJMYXllciAyIj48ZyBpZD0iTGF5ZXJfMS0yIiBkYXRhLW5hbWU9IkxheWVyIDEiPjxjaXJjbGUgY2xhc3M9ImNscy0xIiBjeD0iMzIuMTQiIGN5PSIzMi4xNCIgcj0iMzAuNTQiLz48cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik0xNy4yNyw1OC4xMnYtMjZBMTQuODgsMTQuODgsMCwxLDEsMzIuMTQsNDdIMjQuODkiLz48cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik05LjI1LDUyLjM1VjMyLjE0QTIyLjksMjIuOSwwLDEsMSwzMi4xNCw1NUgyNC44OVYzMi4xNGE3LjI1LDcuMjUsMCwxLDEsNy4yNSw3LjI1aC02Ii8+PC9nPjwvZz48L3N2Zz4=)](https://parallelworks.com/api)
 [![Support](https://img.shields.io/badge/Support-support%40parallelworks.com-1099E3?style=flat-square&logo=maildotru&logoColor=cdd6f4)](mailto:support@parallelworks.com)
 
@@ -13,7 +13,7 @@ Official API clients for the [Parallel Works ACTIVATE](https://parallelworks.com
 ```bash
 npm install @parallelworks/client    # TypeScript
 pip install parallelworks-client     # Python
-go get github.com/parallelworks/sdk/go/v7  # Go
+go get github.com/parallelworks/sdk/go/v8  # Go
 ```
 
 ## Quick Start
@@ -41,7 +41,7 @@ with Client.from_credential(os.environ["PW_API_KEY"]).sync() as client:
 ### Go
 
 ```go
-import parallelworks "github.com/parallelworks/sdk/go/v7"
+import parallelworks "github.com/parallelworks/sdk/go/v8"
 
 client, _ := parallelworks.NewClientFromCredential(os.Getenv("PW_API_KEY"))
 storages, _ := client.GetStorages(context.Background())

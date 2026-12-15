@@ -4,7 +4,7 @@ import {
   isToken,
   NoPlatformHostError,
   SignInExpiredError,
-} from './index'
+} from './tokens'
 
 /** A saved context in the pw credentials file, as the CLI writes it. */
 export interface Identity {
@@ -127,17 +127,8 @@ export function defaultCredentialConfigPath(): string {
   return path.join(base, 'pw', 'credentials')
 }
 
-function legacyCredentialConfigPath(): string {
-  return builtin<NodePath>('node:path').join(
-    builtin<NodeOs>('node:os').homedir(),
-    'pw',
-    '.credentials'
-  )
-}
-
 /**
- * Reads the credentials file, falling back to the legacy ~/pw/.credentials.
- * A missing, empty or unparseable file reads as no contexts.
+ * Reads the credentials file. A missing, empty or unparseable file reads as no contexts.
  */
 export function loadCredentialConfig(
   path?: string
@@ -145,12 +136,6 @@ export function loadCredentialConfig(
   const fs = builtin<NodeFs>('node:fs')
   if (!path) {
     path = defaultCredentialConfigPath()
-    if (!fs.existsSync(path) && !env()['PW_CREDENTIALS_DIR']) {
-      const legacy = legacyCredentialConfigPath()
-      if (fs.existsSync(legacy)) {
-        path = legacy
-      }
-    }
   }
   const empty = { identities: {}, currentIdentity: '', path }
   let data: string

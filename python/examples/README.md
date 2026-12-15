@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Python 3.9 or later
+- Python 3.10 or later
 - [uv](https://docs.astral.sh/uv/) (recommended) or pip
 - A Parallel Works API key or token (from your ACTIVATE account settings)
 

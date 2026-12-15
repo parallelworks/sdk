@@ -1420,6 +1420,30 @@ func (c *Client) ListUserResourceGroupsIter(ctx context.Context, opts ...ListUse
 	}
 }
 
+// ListUserThumbnailsIter returns an iterator over paginated ListUserThumbnails results.
+func (c *Client) ListUserThumbnailsIter(ctx context.Context, opts ...ListUserThumbnailsParams) *PageIterator[UserThumbnail] {
+	return &PageIterator[UserThumbnail]{
+		fetch: func(cursor string) ([]UserThumbnail, string, error) {
+			p := ListUserThumbnailsParams{}
+			if len(opts) > 0 {
+				p = opts[0]
+			}
+			if cursor != "" {
+				p.Cursor = &cursor
+			}
+			result, err := c.ListUserThumbnails(ctx, p)
+			if err != nil {
+				return nil, "", err
+			}
+			var next string
+			if result.NextCursor != nil {
+				next = *result.NextCursor
+			}
+			return result.Items, next, nil
+		},
+	}
+}
+
 // ListUsersIter returns an iterator over paginated ListUsers results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.

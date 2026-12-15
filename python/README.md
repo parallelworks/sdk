@@ -4,6 +4,8 @@ Official Python client for the Parallel Works ACTIVATE platform API.
 
 ## Installation
 
+Requires Python 3.10 or later.
+
 ```bash
 pip install parallelworks-client
 ```

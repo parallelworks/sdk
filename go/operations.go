@@ -124,13 +124,13 @@ func (c *Client) ListFleetAgents(ctx context.Context, opts ...ListFleetAgentsPar
 //
 // > This is a platform-admin only route.
 //
-// Tells every reporting agent older than the platform version to update itself, except endpoint sessions and agents already updating. Agents on busy clusters are skipped. Returns one outcome per agent: dispatched, busy, up-to-date, unsupported, in-progress, not-connected, or error.
-func (c *Client) UpgradeFleetAgents(ctx context.Context) (*UpgradeFleetAgentsOutputBody, error) {
+// Tells every reporting agent older than the platform version to update itself, except endpoint sessions and agents already updating, or only the agents whose ids are given. Agents on busy clusters are skipped unless force is set. Returns one outcome per agent: dispatched, busy, up-to-date, unsupported, in-progress, not-connected, or error.
+func (c *Client) UpgradeFleetAgents(ctx context.Context, body *UpgradeFleetAgentsBody) (*UpgradeFleetAgentsOutputBody, error) {
 
 	path := "/api/admin/agents/upgrade"
 
 	var result UpgradeFleetAgentsOutputBody
-	if err := c.do(ctx, "POST", path, nil, "", &result, "application/json", true); err != nil {
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
@@ -141,6 +141,8 @@ func (c *Client) UpgradeFleetAgents(ctx context.Context) (*UpgradeFleetAgentsOut
 type UpgradeFleetAgentParams struct {
 	// Node hostname, for a managed cluster node's agent.
 	Hostname *string `json:"hostname,omitempty"`
+	// Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.
+	Force *bool `json:"force,omitempty"`
 }
 
 // UpgradeFleetAgent - Update an agent
@@ -149,7 +151,7 @@ type UpgradeFleetAgentParams struct {
 //
 // > This is a platform-admin only route.
 //
-// Tells one cluster's agent, or one managed cluster node's agent when hostname is set, to update itself to the platform version. Returns 202 on dispatch. Fails with 409 when the cluster is busy, the agent is already up to date or updating, or the agent is too old to support platform-triggered updates.
+// Tells one cluster's agent, or one managed cluster node's agent when hostname is set, to update itself to the platform version. Returns 202 on dispatch. Fails with 409 when the cluster is busy (bypass with force=true), the agent is already up to date or updating, or the agent is too old to support platform-triggered updates.
 func (c *Client) UpgradeFleetAgent(ctx context.Context, clusterID string, opts ...UpgradeFleetAgentParams) (*UpgradeAgentResponseBody, error) {
 
 	path := "/api/admin/agents/{clusterId}/upgrade"
@@ -160,6 +162,8 @@ func (c *Client) UpgradeFleetAgent(ctx context.Context, clusterID string, opts .
 	}
 	queryValues := url.Values{}
 	addQueryParam(queryValues, "hostname", "form", false, params.Hostname)
+
+	addQueryParam(queryValues, "force", "form", false, params.Force)
 
 	if len(queryValues) > 0 {
 		path += "?" + encodeQuery(queryValues)
@@ -2615,6 +2619,127 @@ func (c *Client) RunSpecificMongoMigration(ctx context.Context, id string) (*Mig
 	return &result, nil
 }
 
+// GetPlatformUpgrade - Get the platform's upgrades
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Returns what the upgrader, a preview the chart's values turn on, last reported: the running version, the versions the platform would upgrade to, the latest upgrade and its outcome, and how upgrades are set. Without the upgrader, enabled is false.
+func (c *Client) GetPlatformUpgrade(ctx context.Context) (*PlatformUpgradeStatus, error) {
+
+	path := "/api/admin/platform/upgrade"
+
+	var result PlatformUpgradeStatus
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// ClearPlatformUpgradeFailures - Clear failed platform upgrade versions
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Lets the platform upgrade again to a version that failed, or to every one, once the upgrader takes it up within a minute.
+func (c *Client) ClearPlatformUpgradeFailures(ctx context.Context, body ClearPlatformUpgradeFailuresInputBody) (*PlatformUpgradeStatus, error) {
+
+	path := "/api/admin/platform/upgrade/clear-failed"
+
+	var result PlatformUpgradeStatus
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetPlatformUpgradeHold - Hold automatic platform upgrades
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Holds or releases automatic upgrades. Requested upgrades still go ahead.
+func (c *Client) SetPlatformUpgradeHold(ctx context.Context, body SetPlatformUpgradeHoldInputBody) (*PlatformUpgradeStatus, error) {
+
+	path := "/api/admin/platform/upgrade/hold"
+
+	var result PlatformUpgradeStatus
+	if err := c.do(ctx, "PUT", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// GetPlatformUpgradeNotesParams contains the parameters for the GetPlatformUpgradeNotes operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetPlatformUpgradeNotesParams struct {
+	// The version to upgrade to.
+	To string `json:"to"`
+}
+
+// GetPlatformUpgradeNotes - Get the release notes of an upgrade
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Returns the release notes of every release after the running version up to and including a version to upgrade to, newest first, from the changelog.
+func (c *Client) GetPlatformUpgradeNotes(ctx context.Context, params GetPlatformUpgradeNotesParams) (*GetPlatformUpgradeNotesOutputBody, error) {
+
+	path := "/api/admin/platform/upgrade/notes"
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "to", "form", false, params.To)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result GetPlatformUpgradeNotesOutputBody
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// RequestPlatformUpgrade - Request a platform upgrade
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Asks the upgrader to upgrade the platform to a version, which it takes up within a minute. The version must be newer than the running one, within the versions the platform upgrades to, and not failed before. The upgrader checks it again, along with its signature, and reports the outcome in requestResult.
+func (c *Client) RequestPlatformUpgrade(ctx context.Context, body RequestPlatformUpgradeInputBody) (*PlatformUpgradeStatus, error) {
+
+	path := "/api/admin/platform/upgrade/request"
+
+	var result PlatformUpgradeStatus
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetPlatformUpgradeVersions - Set which versions the platform upgrades to
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Sets the version constraint the platform upgrades within, in place of the chart's: stable releases, canary releases too, a custom Helm version constraint, or the chart's own again.
+func (c *Client) SetPlatformUpgradeVersions(ctx context.Context, body SetPlatformUpgradeVersionsInputBody) (*PlatformUpgradeStatus, error) {
+
+	path := "/api/admin/platform/upgrade/versions"
+
+	var result PlatformUpgradeStatus
+	if err := c.do(ctx, "PUT", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // CleanupPreviews - Remove orphaned previews from all users
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -3168,7 +3293,7 @@ type ListResourcesParams struct {
 	SeenWithin *string `json:"seenWithin,omitempty"`
 	// Only resources last seen on or after this date (YYYY-MM-DD). Overrides seenWithin.
 	SeenSince *string `json:"seenSince,omitempty"`
-	// Case-insensitive match on name, id, user, cluster, or account.
+	// Case-insensitive match on name, id, user, cluster, or account. Terms of the form key=value or key!=value filter on name, id, csp, region, zone, account, org, type, state, user, cluster, or any tag key (tag.<key> forces a tag); != also matches resources without the key.
 	Search *string `json:"search,omitempty"`
 	// Page size.
 	Limit *int64 `json:"limit,omitempty"`
@@ -3243,7 +3368,7 @@ type ListResourceClustersParams struct {
 	Orphan *bool `json:"orphan,omitempty"`
 	// In orphan mode, only groups with an orphan whose removal verdict is one of these.
 	Removal *[]string `json:"removal,omitempty"`
-	// Case-insensitive match on resource name, id, user, cluster, or account.
+	// Case-insensitive match on name, id, user, cluster, or account. Terms of the form key=value or key!=value filter on name, id, csp, region, zone, account, org, type, state, user, cluster, or any tag key (tag.<key> forces a tag); != also matches resources without the key.
 	Search *string `json:"search,omitempty"`
 	// Only resources last seen within this preset window.
 	SeenWithin *string `json:"seenWithin,omitempty"`
@@ -3450,24 +3575,6 @@ func (c *Client) GetResourcesSummary(ctx context.Context, opts ...GetResourcesSu
 
 	var result ResourcesSummaryResponse
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
-		return nil, parseErrorResponse(err)
-	}
-	return &result, nil
-}
-
-// StartStuckRunDryRun - Start a stuck-run dry run
-//
-// > This is a system-level route, so the response will be independent of the currently authenticated user.
-//
-// > This is a platform-admin only route.
-//
-// Queues a stuck-run sweep that only reports, in its job log, the runs it would end now, whatever the sweeper's mode. Returns the job, or the dry run already waiting or running
-func (c *Client) StartStuckRunDryRun(ctx context.Context) (*BackgroundJob, error) {
-
-	path := "/api/admin/stuck-run-sweeper/dry-runs"
-
-	var result BackgroundJob
-	if err := c.do(ctx, "POST", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
@@ -4716,6 +4823,8 @@ type GetAgentMachineClaudeAccountsParams struct {
 	Account   *string `json:"account,omitempty"`
 	Refresh   *bool   `json:"refresh,omitempty"`
 	NamesOnly *bool   `json:"namesOnly,omitempty"`
+	// Return cached usage immediately. Read again while any account is refreshing.
+	Cached *bool `json:"cached,omitempty"`
 }
 
 // GetAgentMachineClaudeAccounts - List Claude Code accounts on a machine
@@ -4737,6 +4846,8 @@ func (c *Client) GetAgentMachineClaudeAccounts(ctx context.Context, machine stri
 	addQueryParam(queryValues, "refresh", "form", false, params.Refresh)
 
 	addQueryParam(queryValues, "namesOnly", "form", false, params.NamesOnly)
+
+	addQueryParam(queryValues, "cached", "form", false, params.Cached)
 
 	if len(queryValues) > 0 {
 		path += "?" + encodeQuery(queryValues)
@@ -4770,7 +4881,7 @@ func (c *Client) DeleteAgentMachineClaudeAccount(ctx context.Context, machine st
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Move a Claude Code account's sessions to another account. Switches every live session running Claude Code on the account to another, as the session settings route does for one: a turn waiting at the account's usage limit continues at once, and a running one switches after it. Every session on an account shares its usage limit, so this moves them off a spent one together. The daemon enforces each session's control policy.
+// Move a Claude Code account's sessions to another account. Switches every live session running Claude Code on the account to another, as the session settings route does for one: a turn waiting at the account's usage limit continues at once, and a running one switches after it. The daemon enforces each session's control policy.
 func (c *Client) MoveAgentMachineClaudeAccountSessions(ctx context.Context, machine string, name string, body AgentClaudeAccountMoveBody) (*AgentClaudeAccountMoved, error) {
 
 	path := "/api/code/machines/{machine}/claude-code/accounts/{name}/move"
@@ -4923,7 +5034,7 @@ type ListAgentMachineDirectoriesParams struct {
 	Filter *string `json:"filter,omitempty"`
 }
 
-// ListAgentMachineDirectories - List the folders a new pw code session could start in
+// ListAgentMachineDirectories - List the folders a new piko session could start in
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -4952,6 +5063,40 @@ func (c *Client) ListAgentMachineDirectories(ctx context.Context, machine string
 	return &result, nil
 }
 
+// UploadAgentMachineImageFile - Upload an image file to a machine before a piko session starts on it
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Uploads an image to the machine as upload-agent-machine-image does, sent as a multipart form with the image's own bytes rather than base64 in JSON, which is a third larger.
+func (c *Client) UploadAgentMachineImageFile(ctx context.Context, machine string, body *UploadAgentMachineImageFileBody) (*AgentImageStaged, error) {
+
+	path := "/api/code/machines/{machine}/image-files"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	var result AgentImageStaged
+	if err := c.do(ctx, "POST", path, body, "multipart/form-data", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// UploadAgentMachineImage - Upload an image to a machine before a piko session starts on it
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Uploads an image to the machine while the first message for a session there is still being written, so the session takes it without it being uploaded again: send the token this answers with as upload-agent-session-image's staged. The machine keeps the image for an hour and holds it to the same check as starting a session, its owner's setting for starting sessions from the platform. Only for a machine whose listing says stagedImages.
+func (c *Client) UploadAgentMachineImage(ctx context.Context, machine string, body AgentStagedImageBody) (*AgentImageStaged, error) {
+
+	path := "/api/code/machines/{machine}/images"
+	path = pathReplace(path, "machine", "simple", false, machine)
+
+	var result AgentImageStaged
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetAgentWorkspacePaletteParams contains the parameters for the GetAgentWorkspacePalette operation.
 // Required parameters are value fields; optional parameters are pointers.
 type GetAgentWorkspacePaletteParams struct {
@@ -4961,7 +5106,7 @@ type GetAgentWorkspacePaletteParams struct {
 	Model *string `json:"model,omitempty"`
 }
 
-// GetAgentWorkspacePalette - List the slash commands a new pw code session could start with
+// GetAgentWorkspacePalette - List the slash commands a new piko session could start with
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -4986,11 +5131,11 @@ func (c *Client) GetAgentWorkspacePalette(ctx context.Context, machine string, p
 	return &result, nil
 }
 
-// ListAgentMachineSessions - List pw code sessions on one machine
+// ListAgentMachineSessions - List piko sessions on one machine
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Returns the pw code sessions one machine's daemon reports, with the machine's reachability.
+// Returns the piko sessions one machine's daemon reports, with the machine's reachability.
 func (c *Client) ListAgentMachineSessions(ctx context.Context, machine string) (*AgentMachineSessionsResponse, error) {
 
 	path := "/api/code/machines/{machine}/sessions"
@@ -5003,7 +5148,7 @@ func (c *Client) ListAgentMachineSessions(ctx context.Context, machine string) (
 	return &result, nil
 }
 
-// CreateAgentSession - Start a pw code session on a machine
+// CreateAgentSession - Start a piko session on a machine
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5029,7 +5174,7 @@ type GetAgentSessionParams struct {
 	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
-// GetAgentSession - Get a pw code session transcript
+// GetAgentSession - Get a piko session transcript
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5068,7 +5213,7 @@ type DeleteAgentSessionParams struct {
 	WorktreeRoot *string `json:"worktreeRoot,omitempty"`
 }
 
-// DeleteAgentSession - Delete a pw code session
+// DeleteAgentSession - Delete a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5097,7 +5242,7 @@ func (c *Client) DeleteAgentSession(ctx context.Context, machine string, id stri
 	return nil
 }
 
-// AnswerAgentSessionApproval - Answer a pw code approval request
+// AnswerAgentSessionApproval - Answer a piko approval request
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5115,7 +5260,7 @@ func (c *Client) AnswerAgentSessionApproval(ctx context.Context, machine string,
 	return nil
 }
 
-// ArchiveAgentSession - Archive a pw code session
+// ArchiveAgentSession - Archive a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5133,7 +5278,7 @@ func (c *Client) ArchiveAgentSession(ctx context.Context, machine string, id str
 	return &result, nil
 }
 
-// RestoreAgentSession - Restore an archived pw code session
+// RestoreAgentSession - Restore an archived piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5150,7 +5295,7 @@ func (c *Client) RestoreAgentSession(ctx context.Context, machine string, id str
 	return nil
 }
 
-// BackgroundAgentSessionCommands - Move a pw code session's running commands to the background
+// BackgroundAgentSessionCommands - Move a piko session's running commands to the background
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5167,12 +5312,32 @@ func (c *Client) BackgroundAgentSessionCommands(ctx context.Context, machine str
 	return nil
 }
 
+// ListAgentSessionCheckpoints - List a piko session's rewind checkpoints
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Lists the checkpoints available for /rewind, newest first. A summarized turn can only restore code. Opens the session first when the machine isn't running it.
+func (c *Client) ListAgentSessionCheckpoints(ctx context.Context, machine string, id string) (*[]RewindCheckpoint, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/checkpoints"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result []RewindCheckpoint
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetAgentSessionClaudeAccountsParams contains the parameters for the GetAgentSessionClaudeAccounts operation.
 // Required parameters are value fields; optional parameters are pointers.
 type GetAgentSessionClaudeAccountsParams struct {
 	Account   *string `json:"account,omitempty"`
 	Refresh   *bool   `json:"refresh,omitempty"`
 	NamesOnly *bool   `json:"namesOnly,omitempty"`
+	// Return cached usage immediately. Read again while any account is refreshing.
+	Cached *bool `json:"cached,omitempty"`
 }
 
 // GetAgentSessionClaudeAccounts - List Claude Code accounts on a session's machine
@@ -5196,6 +5361,8 @@ func (c *Client) GetAgentSessionClaudeAccounts(ctx context.Context, machine stri
 
 	addQueryParam(queryValues, "namesOnly", "form", false, params.NamesOnly)
 
+	addQueryParam(queryValues, "cached", "form", false, params.Cached)
+
 	if len(queryValues) > 0 {
 		path += "?" + encodeQuery(queryValues)
 	}
@@ -5207,7 +5374,7 @@ func (c *Client) GetAgentSessionClaudeAccounts(ctx context.Context, machine stri
 	return &result, nil
 }
 
-// ClearAgentSession - Start a pw code session over
+// ClearAgentSession - Start a piko session over
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5225,11 +5392,11 @@ func (c *Client) ClearAgentSession(ctx context.Context, machine string, id strin
 	return &result, nil
 }
 
-// RunAgentSessionCommand - Run a built-in slash command in a pw code session
+// RunAgentSessionCommand - Run a built-in slash command in a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Runs a built-in command such as /status, /model, or /cost and answers with its output. /clear, /compact, /goal, and /plan have routes of their own; skills and custom commands are sent as messages.
+// Runs a built-in command such as /status, /model, or /cost and answers with its output. /clear, /compact, /goal, /plan, and /rewind have routes of their own; skills and custom commands are sent as messages.
 func (c *Client) RunAgentSessionCommand(ctx context.Context, machine string, id string, body AgentCommandBody) (*AgentCommandOutput, error) {
 
 	path := "/api/code/machines/{machine}/sessions/{id}/commands"
@@ -5243,7 +5410,7 @@ func (c *Client) RunAgentSessionCommand(ctx context.Context, machine string, id 
 	return &result, nil
 }
 
-// CompactAgentSession - Summarize a pw code session's context
+// CompactAgentSession - Summarize a piko session's context
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5261,7 +5428,7 @@ func (c *Client) CompactAgentSession(ctx context.Context, machine string, id str
 	return &result, nil
 }
 
-// GetAgentSessionDiff - Get the changes a pw code session made
+// GetAgentSessionDiff - Get the changes a piko session made
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5279,11 +5446,11 @@ func (c *Client) GetAgentSessionDiff(ctx context.Context, machine string, id str
 	return &result, nil
 }
 
-// SteerAgentSession - Steer a pw code session's running turn
+// SteerAgentSession - Steer a piko session's running turn
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Hands text to the turn in flight, which the model reads at its next step rather than after the turn ends, the way typing into a busy pw code terminal does. Not delivered means no turn was running to take it; send it as a message instead.
+// Hands text to the turn in flight, which the model reads at its next step rather than after the turn ends, the way typing into a busy piko terminal does. Not delivered means no turn was running to take it; send it as a message instead.
 func (c *Client) SteerAgentSession(ctx context.Context, machine string, id string, body AgentDirectionBody) (*AgentDirectionDelivered, error) {
 
 	path := "/api/code/machines/{machine}/sessions/{id}/direction"
@@ -5297,11 +5464,28 @@ func (c *Client) SteerAgentSession(ctx context.Context, machine string, id strin
 	return &result, nil
 }
 
-// WithdrawAgentSessionDirection - Take back text steered into a pw code session's turn
+// SendAgentSessionDirectionNow - Have a piko session's running turn read steered text now
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Takes back text steered into the running turn that the model has not read yet, as removing a pending message does in the pw code terminal. Answers with the ids taken back; the model already read the rest. Like taking back a queued message, it is not held to the remote permission ceiling.
+// Hands the text steered into the running turn to the model at once instead of at its next step, as ctrl+enter does in the piko terminal: a reply the model is still writing is cut short and asked again with the text, a running Bash command or subagent moves to the background, and any other call is waited for. Nothing happens when no steered text is waiting. The machine holds it to the rules of steering.
+func (c *Client) SendAgentSessionDirectionNow(ctx context.Context, machine string, id string) error {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/direction/now"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// WithdrawAgentSessionDirection - Take back text steered into a piko session's turn
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Takes back text steered into the running turn that the model has not read yet, as removing a pending message does in the piko terminal. Answers with the ids taken back; the model already read the rest. Like taking back a queued message, it is not held to the remote permission ceiling.
 func (c *Client) WithdrawAgentSessionDirection(ctx context.Context, machine string, id string, body AgentDirectionWithdrawBody) (*AgentDirectionWithdrawn, error) {
 
 	path := "/api/code/machines/{machine}/sessions/{id}/direction/withdraw"
@@ -5315,7 +5499,7 @@ func (c *Client) WithdrawAgentSessionDirection(ctx context.Context, machine stri
 	return &result, nil
 }
 
-// ForkAgentSession - Copy a pw code session
+// ForkAgentSession - Copy a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5333,7 +5517,7 @@ func (c *Client) ForkAgentSession(ctx context.Context, machine string, id string
 	return &result, nil
 }
 
-// GetAgentSessionGithubImage - Get an image attached to a pull request a pw code session opened
+// GetAgentSessionGithubImage - Get an image attached to a pull request a piko session opened
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5352,7 +5536,7 @@ func (c *Client) GetAgentSessionGithubImage(ctx context.Context, machine string,
 	return &result, nil
 }
 
-// SetAgentSessionGoal - Set, show, or clear a pw code session's goal
+// SetAgentSessionGoal - Set, show, or clear a piko session's goal
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5370,7 +5554,7 @@ func (c *Client) SetAgentSessionGoal(ctx context.Context, machine string, id str
 	return &result, nil
 }
 
-// GroupAgentSession - Put a pw code session in one of your groups
+// GroupAgentSession - Put a piko session in one of your groups
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5387,7 +5571,7 @@ func (c *Client) GroupAgentSession(ctx context.Context, machine string, id strin
 	return nil
 }
 
-// UngroupAgentSession - Take a pw code session out of its group
+// UngroupAgentSession - Take a piko session out of its group
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5417,7 +5601,7 @@ type GetAgentSessionHistoryParams struct {
 	Previews *string `json:"previews,omitempty"`
 }
 
-// GetAgentSessionHistory - Get a page of a pw code session's history
+// GetAgentSessionHistory - Get a page of a piko session's history
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5447,11 +5631,47 @@ func (c *Client) GetAgentSessionHistory(ctx context.Context, machine string, id 
 	return &result, nil
 }
 
-// UploadAgentSessionImage - Attach an image to a pw code session
+// GetAgentSessionHooks - List a piko session's hooks
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Saves an image on the machine for a message to carry, as pasting one into the pw code terminal does. Send the path it answers with in the message's images, and name the image in the text by its [Image #N] placeholder.
+// Returns what /hooks shows in the session: the hooks configured for each event, the settings file each comes from and whether it is trusted to run, and the session's recent hook activity. Opens the session first when the machine isn't running it, as a command does.
+func (c *Client) GetAgentSessionHooks(ctx context.Context, machine string, id string) (*AgentHooks, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/hooks"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentHooks
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// UploadAgentSessionImageFile - Attach an image file to a piko session
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Saves an image on the machine for a message to carry, as upload-agent-session-image does, sent as a multipart form with the image's own bytes rather than base64 in JSON, which is a third larger. Send the path it answers with in the message's images, and name the image in the text by its [Image #N] placeholder.
+func (c *Client) UploadAgentSessionImageFile(ctx context.Context, machine string, id string, body *UploadAgentSessionImageFileBody) (*AgentImageSaved, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/image-files"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentImageSaved
+	if err := c.do(ctx, "POST", path, body, "multipart/form-data", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// UploadAgentSessionImage - Attach an image to a piko session
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Saves an image on the machine for a message to carry, as pasting one into the piko terminal does. Send the path it answers with in the message's images, and name the image in the text by its [Image #N] placeholder.
 func (c *Client) UploadAgentSessionImage(ctx context.Context, machine string, id string, body AgentImageBody) (*AgentImageSaved, error) {
 
 	path := "/api/code/machines/{machine}/sessions/{id}/images"
@@ -5472,7 +5692,7 @@ type GetAgentSessionImageParams struct {
 	Preview *bool `json:"preview,omitempty"`
 }
 
-// GetAgentSessionImage - Get an image from a pw code session at full size
+// GetAgentSessionImage - Get an image from a piko session at full size
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5501,7 +5721,7 @@ func (c *Client) GetAgentSessionImage(ctx context.Context, machine string, id st
 	return &result, nil
 }
 
-// InterruptAgentSession - Stop the turn a pw code session is running
+// InterruptAgentSession - Stop the turn a piko session is running
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5518,7 +5738,61 @@ func (c *Client) InterruptAgentSession(ctx context.Context, machine string, id s
 	return nil
 }
 
-// SendAgentSessionMessage - Send a message to a pw code session
+// ListAgentSessionMcpServers - List a piko session's MCP servers
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns what /mcp shows in the session: each MCP server it loaded, whether it is connected, its transport, and its tools and prompts. How a server is started or reached stays on the machine. Opens the session first when the machine isn't running it, as a command does.
+func (c *Client) ListAgentSessionMcpServers(ctx context.Context, machine string, id string) (*[]AgentMcpServer, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/mcp"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result []AgentMcpServer
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetAgentSessionMcpServerEnabled - Turn a piko session's MCP server on or off
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Turns one of the session's MCP servers on, which connects it, or off, which closes it and takes its tools away, for this session only. The session's event feed carries the outcome as an mcp_status event. The machine refuses it while the session runs in a mode its owner doesn't allow from a remote origin.
+func (c *Client) SetAgentSessionMcpServerEnabled(ctx context.Context, machine string, id string, name string, body AgentMcpEnabledBody) error {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/mcp/{name}/enabled"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	path = pathReplace(path, "name", "simple", false, name)
+
+	if err := c.do(ctx, "POST", path, body, "application/json", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// ReconnectAgentSessionMcpServer - Reconnect a piko session's MCP server
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Reconnects one of the session's MCP servers, as /mcp does, and answers once the attempt ends. The session's event feed carries the outcome as an mcp_status event. The machine refuses it while the session runs in a mode its owner doesn't allow from a remote origin.
+func (c *Client) ReconnectAgentSessionMcpServer(ctx context.Context, machine string, id string, name string) error {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/mcp/{name}/reconnect"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	path = pathReplace(path, "name", "simple", false, name)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// SendAgentSessionMessage - Send a message to a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5576,7 +5850,7 @@ func (c *Client) GetAgentSessionClaudeModels(ctx context.Context, machine string
 	return &result, nil
 }
 
-// GetAgentSessionPalette - List a pw code session's slash commands
+// GetAgentSessionPalette - List a piko session's slash commands
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5594,7 +5868,25 @@ func (c *Client) GetAgentSessionPalette(ctx context.Context, machine string, id 
 	return &result, nil
 }
 
-// PinAgentSession - Pin a pw code session
+// GetAgentSessionPermissionRules - List a piko session's permission rules
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns what /permissions shows in the session: its allow, ask and deny rules with the settings files each is in, and the directories open to its file tools. Opens the session first when the machine isn't running it, as a command does.
+func (c *Client) GetAgentSessionPermissionRules(ctx context.Context, machine string, id string) (*AgentPermissionRules, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/permission-rules"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentPermissionRules
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// PinAgentSession - Pin a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5611,7 +5903,7 @@ func (c *Client) PinAgentSession(ctx context.Context, machine string, id string)
 	return nil
 }
 
-// UnpinAgentSession - Unpin a pw code session
+// UnpinAgentSession - Unpin a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5628,7 +5920,7 @@ func (c *Client) UnpinAgentSession(ctx context.Context, machine string, id strin
 	return nil
 }
 
-// RunAgentSessionPlan - Run /plan in a pw code session
+// RunAgentSessionPlan - Run /plan in a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5646,7 +5938,7 @@ func (c *Client) RunAgentSessionPlan(ctx context.Context, machine string, id str
 	return &result, nil
 }
 
-// GetAgentSessionPullRequests - Get the state of a pw code session's pull requests
+// GetAgentSessionPullRequests - Get the state of a piko session's pull requests
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5682,7 +5974,7 @@ func (c *Client) WithdrawAgentSessionMessage(ctx context.Context, machine string
 	return nil
 }
 
-// RecapAgentSession - Recap where a pw code session stands
+// RecapAgentSession - Recap where a piko session stands
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5699,7 +5991,7 @@ func (c *Client) RecapAgentSession(ctx context.Context, machine string, id strin
 	return nil
 }
 
-// RenameAgentSession - Rename a pw code session
+// RenameAgentSession - Rename a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5716,6 +6008,60 @@ func (c *Client) RenameAgentSession(ctx context.Context, machine string, id stri
 	return nil
 }
 
+// ListAgentSessionReviewDenials - List the actions a piko session's reviewer denied
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns the actions auto mode's reviewer denied in the session that can still be approved, newest first. Opens the session first when the machine isn't running it, as a command does.
+func (c *Client) ListAgentSessionReviewDenials(ctx context.Context, machine string, id string) (*[]AgentReviewDenial, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/review-denials"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result []AgentReviewDenial
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// ApproveAgentSessionReviewDenial - Approve an action a piko session's reviewer denied
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Approves one retry of the denied action, as /approve does: the approval joins the conversation, and the reviewer still reviews the retry. Answers 404 once the denial is gone. The machine refuses it while the session runs in a mode its owner doesn't allow from a remote origin, or when the session belongs to another account than the one the machine is signed in as.
+func (c *Client) ApproveAgentSessionReviewDenial(ctx context.Context, machine string, id string, denialID string) error {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/review-denials/{denialId}/approve"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	path = pathReplace(path, "denialId", "simple", false, denialID)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// RewindAgentSession - Rewind a piko session to a checkpoint
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Restores the conversation, the files the session changed, or both to just before the selected turn. Refused while a turn runs. Restoring files requires permission to edit them remotely.
+func (c *Client) RewindAgentSession(ctx context.Context, machine string, id string, body AgentRewindBody) (*AgentRewindResult, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/rewind"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentRewindResult
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SearchAgentSessionHistoryParams contains the parameters for the SearchAgentSessionHistory operation.
 // Required parameters are value fields; optional parameters are pointers.
 type SearchAgentSessionHistoryParams struct {
@@ -5727,7 +6073,7 @@ type SearchAgentSessionHistoryParams struct {
 	Prefix string `json:"prefix"`
 }
 
-// SearchAgentSessionHistory - Search a pw code session's history
+// SearchAgentSessionHistory - Search a piko session's history
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5755,7 +6101,7 @@ func (c *Client) SearchAgentSessionHistory(ctx context.Context, machine string, 
 	return &result, nil
 }
 
-// UpdateAgentSessionSettings - Change a running pw code session's model, effort, allocation or authority
+// UpdateAgentSessionSettings - Change a running piko session's model, effort, allocation or authority
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5773,7 +6119,7 @@ func (c *Client) UpdateAgentSessionSettings(ctx context.Context, machine string,
 	return &result, nil
 }
 
-// RunAgentSessionShell - Run a ! shell command in a pw code session
+// RunAgentSessionShell - Run a ! shell command in a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5791,7 +6137,61 @@ func (c *Client) RunAgentSessionShell(ctx context.Context, machine string, id st
 	return &result, nil
 }
 
-// StopAgentSession - Stop a pw code session's work
+// ListAgentSessionShells - List a piko session's background commands
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Lists the commands and monitors the session's model left running in the background, in the order they started. One that exited or was stopped is not listed. The session's state events count them as backgroundShells, so read this again when that count changes. Only a session its machine is running answers: reading the list never opens a saved session, which answers 404.
+func (c *Client) ListAgentSessionShells(ctx context.Context, machine string, id string) (*AgentShells, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/shells"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentShells
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// StopAgentSessionShell - Stop a piko session's background command
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Stops one background command or monitor and nothing else: the session's turn and its other commands keep running. The model learns it was stopped at its next turn, which this does not start. Like interrupt, it is not held to the remote permission ceiling. A command that already exited answers 409; a session its machine is not running answers as stopped.
+func (c *Client) StopAgentSessionShell(ctx context.Context, machine string, id string, shellID string) error {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/shells/{shellId}/stop"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	path = pathReplace(path, "shellId", "simple", false, shellID)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// GetAgentSessionSkills - List a piko session's skills
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns what /skills shows in the session: its skills and custom commands, where each comes from, whether it is on or active, who can run it, whether its shell and allowed tools are trusted, and the skill files that failed to load. Opens the session first when the machine isn't running it, as a command does.
+func (c *Client) GetAgentSessionSkills(ctx context.Context, machine string, id string) (*AgentSkills, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/skills"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentSkills
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// StopAgentSession - Stop a piko session's work
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5808,7 +6208,7 @@ func (c *Client) StopAgentSession(ctx context.Context, machine string, id string
 	return nil
 }
 
-// ListAgentSessionSubagents - List a pw code session's subagents
+// ListAgentSessionSubagents - List a piko session's subagents
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5826,7 +6226,7 @@ func (c *Client) ListAgentSessionSubagents(ctx context.Context, machine string, 
 	return &result, nil
 }
 
-// StopAgentSessionSubagents - Stop every subagent of a pw code session
+// StopAgentSessionSubagents - Stop every subagent of a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5843,7 +6243,7 @@ func (c *Client) StopAgentSessionSubagents(ctx context.Context, machine string, 
 	return nil
 }
 
-// GetAgentSessionSubagent - Get a pw code subagent's transcript
+// GetAgentSessionSubagent - Get a piko subagent's transcript
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5862,7 +6262,7 @@ func (c *Client) GetAgentSessionSubagent(ctx context.Context, machine string, id
 	return &result, nil
 }
 
-// SteerAgentSessionSubagent - Steer a pw code subagent's running work
+// SteerAgentSessionSubagent - Steer a piko subagent's running work
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5881,7 +6281,25 @@ func (c *Client) SteerAgentSessionSubagent(ctx context.Context, machine string, 
 	return &result, nil
 }
 
-// WithdrawAgentSessionSubagentDirection - Take back text steered into a pw code subagent's work
+// SendAgentSessionSubagentDirectionNow - Have a piko subagent's running work read steered text now
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Hands the text steered into the subagent's task or turn in flight to its model at once instead of at its next step, as send-agent-session-direction-now does for the session. Nothing happens when no steered text is waiting.
+func (c *Client) SendAgentSessionSubagentDirectionNow(ctx context.Context, machine string, id string, subID string) error {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/subagents/{subId}/direction/now"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	path = pathReplace(path, "subId", "simple", false, subID)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// WithdrawAgentSessionSubagentDirection - Take back text steered into a piko subagent's work
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5900,7 +6318,7 @@ func (c *Client) WithdrawAgentSessionSubagentDirection(ctx context.Context, mach
 	return &result, nil
 }
 
-// DismissAgentSessionSubagent - Take a pw code subagent off the session's list
+// DismissAgentSessionSubagent - Take a piko subagent off the session's list
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5918,7 +6336,7 @@ func (c *Client) DismissAgentSessionSubagent(ctx context.Context, machine string
 	return nil
 }
 
-// SendAgentSessionSubagentMessage - Send a message to a pw code subagent
+// SendAgentSessionSubagentMessage - Send a message to a piko subagent
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5937,7 +6355,7 @@ func (c *Client) SendAgentSessionSubagentMessage(ctx context.Context, machine st
 	return &result, nil
 }
 
-// StopAgentSessionSubagent - Stop a pw code subagent
+// StopAgentSessionSubagent - Stop a piko subagent
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5955,7 +6373,7 @@ func (c *Client) StopAgentSessionSubagent(ctx context.Context, machine string, i
 	return nil
 }
 
-// UploadAgentSessionPaste - Save a large paste with a pw code session
+// UploadAgentSessionPaste - Save a large paste with a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -5988,7 +6406,7 @@ type GetAgentSessionTranscriptParams struct {
 	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
-// GetAgentSessionTranscript - Get a pw code session transcript, its end first
+// GetAgentSessionTranscript - Get a piko session transcript, its end first
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6024,7 +6442,7 @@ func (c *Client) GetAgentSessionTranscript(ctx context.Context, machine string, 
 	return &result, nil
 }
 
-// GetAgentSessionWorktree - Get the worktree a pw code session works in
+// GetAgentSessionWorktree - Get the worktree a piko session works in
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6042,7 +6460,7 @@ func (c *Client) GetAgentSessionWorktree(ctx context.Context, machine string, id
 	return &result, nil
 }
 
-// LeaveAgentSessionWorktree - Move a pw code session out of its worktree
+// LeaveAgentSessionWorktree - Move a piko session out of its worktree
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6060,11 +6478,11 @@ func (c *Client) LeaveAgentSessionWorktree(ctx context.Context, machine string, 
 	return &result, nil
 }
 
-// ListAgentSandboxTargets - List where you can start a pw code session in a sandbox
+// ListAgentSandboxTargets - List where you can start a piko session in a sandbox
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Lists your organization's Kubernetes clusters with pw code on, each with the namespaces it lets you run sessions in: the ones an organization admin added to pw code where the cluster's own access control lets you create Sandboxes.
+// Lists your organization's Kubernetes clusters with piko on, each with the namespaces it lets you run sessions in: the ones an organization admin added to piko where the cluster's own access control lets you create Sandboxes.
 func (c *Client) ListAgentSandboxTargets(ctx context.Context) (*AgentSandboxTargets, error) {
 
 	path := "/api/code/sandbox-targets"
@@ -6076,7 +6494,7 @@ func (c *Client) ListAgentSandboxTargets(ctx context.Context) (*AgentSandboxTarg
 	return &result, nil
 }
 
-// StartAgentSandbox - Start a pw code session in a sandbox
+// StartAgentSandbox - Start a piko session in a sandbox
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6092,7 +6510,7 @@ func (c *Client) StartAgentSandbox(ctx context.Context, body StartSandboxBody) (
 	return &result, nil
 }
 
-// GetAgentSandbox - Get a pw code session sandbox and how far it is from running
+// GetAgentSandbox - Get a piko session sandbox and how far it is from running
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6109,7 +6527,7 @@ func (c *Client) GetAgentSandbox(ctx context.Context, machine string) (*AgentSan
 	return &result, nil
 }
 
-// DeleteAgentSandbox - Delete a pw code session sandbox
+// DeleteAgentSandbox - Delete a piko session sandbox
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6125,7 +6543,7 @@ func (c *Client) DeleteAgentSandbox(ctx context.Context, machine string) error {
 	return nil
 }
 
-// ResumeAgentSandbox - Start a stopped pw code session sandbox again
+// ResumeAgentSandbox - Start a stopped piko session sandbox again
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6142,7 +6560,7 @@ func (c *Client) ResumeAgentSandbox(ctx context.Context, machine string) (*Agent
 	return &result, nil
 }
 
-// AddAgentSandboxSources - Add repositories and buckets to a pw code session sandbox
+// AddAgentSandboxSources - Add repositories and buckets to a piko session sandbox
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6159,7 +6577,7 @@ func (c *Client) AddAgentSandboxSources(ctx context.Context, machine string, bod
 	return &result, nil
 }
 
-// RemoveAgentSandboxSource - Remove a source from a pw code session sandbox
+// RemoveAgentSandboxSource - Remove a source from a piko session sandbox
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6177,7 +6595,7 @@ func (c *Client) RemoveAgentSandboxSource(ctx context.Context, machine string, s
 	return &result, nil
 }
 
-// StopAgentSandbox - Stop a pw code session sandbox
+// StopAgentSandbox - Stop a piko session sandbox
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
@@ -6201,11 +6619,11 @@ type ListAgentSessionsParams struct {
 	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
-// ListAgentSessions - List pw code sessions across your machines
+// ListAgentSessions - List piko sessions across your machines
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Asks every connected cluster and instance you can log in to for its pw code sessions and returns them together with each machine's reachability. Nothing is stored: the answer is what the machines report right now.
+// Asks every connected cluster and instance you can log in to for its piko sessions and returns them together with each machine's reachability. Nothing is stored: the answer is what the machines report right now.
 func (c *Client) ListAgentSessions(ctx context.Context, opts ...ListAgentSessionsParams) (*AgentSessionsResponse, error) {
 
 	path := "/api/code/sessions"
@@ -6223,11 +6641,11 @@ func (c *Client) ListAgentSessions(ctx context.Context, opts ...ListAgentSession
 	return &result, nil
 }
 
-// GetCodeSettings - Get pw code settings
+// GetCodeSettings - Get piko settings
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Returns the pw code settings the caller's organization sets, such as the announcements pw code shows when it starts.
+// Returns the piko settings the caller's organization sets, such as the announcements piko shows when it starts.
 func (c *Client) GetCodeSettings(ctx context.Context) (*GetCodeSettingsOutputBody, error) {
 
 	path := "/api/code/settings"
@@ -6239,11 +6657,11 @@ func (c *Client) GetCodeSettings(ctx context.Context) (*GetCodeSettingsOutputBod
 	return &result, nil
 }
 
-// GetCodeSettingsSchema - Get the managed pw code settings schema
+// GetCodeSettingsSchema - Get the managed piko settings schema
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// The JSON schema used to validate and complete the organization's managed pw code settings.
+// The JSON schema used to validate and complete the organization's managed piko settings.
 func (c *Client) GetCodeSettingsSchema(ctx context.Context) (*map[string]any, error) {
 
 	path := "/api/code/settings/schema"
@@ -7692,6 +8110,23 @@ func (c *Client) DeleteMarketplaceIcon(ctx context.Context, slug string) error {
 		return parseErrorResponse(err)
 	}
 	return nil
+}
+
+// SetMarketplaceIcon - Set Marketplace Item Icon
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets the marketplace item's icon from a thumbnail already in the caller's library. Only the publisher (or org admin for org-published items) can set it.
+func (c *Client) SetMarketplaceIcon(ctx context.Context, slug string, body SetMarketplaceIconInputBody) (*UploadMarketplaceIconOutputBody, error) {
+
+	path := "/api/marketplace/items/{slug}/icon"
+	path = pathReplace(path, "slug", "simple", false, slug)
+
+	var result UploadMarketplaceIconOutputBody
+	if err := c.do(ctx, "PATCH", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
 }
 
 // GetMarketplaceItemDescription - Get marketplace item description
@@ -10182,14 +10617,14 @@ func (c *Client) GetAllocationPermissions(ctx context.Context, organization stri
 
 // UpdateAllocationPermissions - Update allocation permissions
 //
-// Update permissions for an allocation
+// Update permissions for an allocation. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.
 func (c *Client) UpdateAllocationPermissions(ctx context.Context, organization string, name string, body UpdateAllocationPermissionsInputBody) error {
 
 	path := "/api/organizations/{organization}/allocations/{name}/permissions"
 	path = pathReplace(path, "organization", "simple", false, organization)
 	path = pathReplace(path, "name", "simple", false, name)
 
-	if err := c.do(ctx, "PATCH", path, body, "application/json", nil, "application/json", true); err != nil {
+	if err := c.do(ctx, "PATCH", path, body, "application/merge-patch+json", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
 	}
 	return nil
@@ -11634,11 +12069,11 @@ func (c *Client) ListRegionStorageTypes(ctx context.Context, organization string
 	return &result, nil
 }
 
-// GetOrganizationCodeSettings - Get organization pw code settings
+// GetOrganizationCodeSettings - Get organization piko settings
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Returns what the organization sets for everyone who uses pw code, such as its startup announcements.
+// Returns what the organization sets for everyone who uses piko, such as its startup announcements.
 func (c *Client) GetOrganizationCodeSettings(ctx context.Context, organization string) (*OrgCodeSettings, error) {
 
 	path := "/api/organizations/{organization}/code-settings"
@@ -11651,11 +12086,11 @@ func (c *Client) GetOrganizationCodeSettings(ctx context.Context, organization s
 	return &result, nil
 }
 
-// UpdateOrganizationCodeSettings - Update organization pw code settings
+// UpdateOrganizationCodeSettings - Update organization piko settings
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Replaces what the organization sets for everyone who uses pw code, and returns the settings as stored.
+// Replaces what the organization sets for everyone who uses piko, and returns the settings as stored.
 func (c *Client) UpdateOrganizationCodeSettings(ctx context.Context, organization string, body OrgCodeSettings) (*OrgCodeSettings, error) {
 
 	path := "/api/organizations/{organization}/code-settings"
@@ -13384,11 +13819,11 @@ func (c *Client) GetKubernetesPersistentVolumes(ctx context.Context, organizatio
 	return &result, nil
 }
 
-// GetKubernetesPwCode - Get pw code on a cluster
+// GetKubernetesPwCode - Get piko on a cluster
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Returns whether pw code sessions may run on a Kubernetes cluster, the namespaces they run in and how, and, while pw code is on, whether agent-sandbox is ready. Organization admins only.
+// Returns whether piko sessions may run on a Kubernetes cluster, the namespaces they run in and how, and, while piko is on, whether agent-sandbox is ready. Organization admins only.
 func (c *Client) GetKubernetesPwCode(ctx context.Context, organization string, infraName string) (*KubernetesPwCode, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code"
@@ -13402,11 +13837,11 @@ func (c *Client) GetKubernetesPwCode(ctx context.Context, organization string, i
 	return &result, nil
 }
 
-// UpdateKubernetesPwCode - Turn pw code on or off for a cluster
+// UpdateKubernetesPwCode - Turn piko on or off for a cluster
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Turning pw code on installs agent-sandbox where the cluster has none, adds Sandboxes to the built-in edit and admin roles, and sets up the cluster's pw code namespaces. Turning it off deletes every session's sandbox and removes what the platform installed. Organization admins only.
+// Turning piko on installs agent-sandbox where the cluster has none, adds Sandboxes to the built-in edit and admin roles, and sets up the cluster's piko namespaces. Turning it off deletes every session's sandbox and removes what the platform installed. Organization admins only.
 func (c *Client) UpdateKubernetesPwCode(ctx context.Context, organization string, infraName string, body PutPwCodeInputBody) (*KubernetesPwCode, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code"
@@ -13420,11 +13855,11 @@ func (c *Client) UpdateKubernetesPwCode(ctx context.Context, organization string
 	return &result, nil
 }
 
-// UpdateKubernetesPwCodeNamespace - Set how pw code sessions run in a namespace
+// UpdateKubernetesPwCodeNamespace - Set how piko sessions run in a namespace
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Adds a namespace to pw code, or changes how sessions run there: their image, sizes, volume, runtime class, shared volumes, permission ceiling, egress, idle limit and retention. Organization admins only.
+// Adds a namespace to piko, or changes how sessions run there: their image, sizes, volume, runtime class, shared volumes, permission ceiling, egress, idle limit and retention. Organization admins only.
 func (c *Client) UpdateKubernetesPwCodeNamespace(ctx context.Context, organization string, infraName string, namespace string, body KubernetesPwCodeNamespaceSettings) (*KubernetesPwCode, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code/namespaces/{namespace}"
@@ -13439,11 +13874,11 @@ func (c *Client) UpdateKubernetesPwCodeNamespace(ctx context.Context, organizati
 	return &result, nil
 }
 
-// DeleteKubernetesPwCodeNamespace - Stop pw code sessions running in a namespace
+// DeleteKubernetesPwCodeNamespace - Stop piko sessions running in a namespace
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Removes a namespace from pw code, deleting every session's sandbox there. Organization admins only.
+// Removes a namespace from piko, deleting every session's sandbox there. Organization admins only.
 func (c *Client) DeleteKubernetesPwCodeNamespace(ctx context.Context, organization string, infraName string, namespace string) (*KubernetesPwCode, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/pw-code/namespaces/{namespace}"
@@ -13998,7 +14433,7 @@ func (c *Client) UpdateManagedClusterNode(ctx context.Context, organization stri
 // UpgradeManagedNodeAgentParams contains the parameters for the UpgradeManagedNodeAgent operation.
 // Required parameters are value fields; optional parameters are pointers.
 type UpgradeManagedNodeAgentParams struct {
-	// Bypass the check for jobs and sessions running on the node.
+	// Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running on the node.
 	Force *bool `json:"force,omitempty"`
 }
 
@@ -14089,14 +14524,14 @@ func (c *Client) GetManagedClusterPermissions(ctx context.Context, organization 
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Updates access permissions for a managed cluster.
+// Updates access permissions for a managed cluster. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.
 func (c *Client) UpdateManagedClusterPermissions(ctx context.Context, organization string, cluster string, body UpdateManagedClusterPermissionsInputBody) error {
 
 	path := "/api/organizations/{organization}/managed-clusters/{cluster}/permissions"
 	path = pathReplace(path, "organization", "simple", false, organization)
 	path = pathReplace(path, "cluster", "simple", false, cluster)
 
-	if err := c.do(ctx, "PATCH", path, body, "application/json", nil, "application/json", true); err != nil {
+	if err := c.do(ctx, "PATCH", path, body, "application/merge-patch+json", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
 	}
 	return nil
@@ -14550,6 +14985,23 @@ func (c *Client) SetOrganizationAllowOrganizationSessionSharingPolicy(ctx contex
 func (c *Client) SetOrganizationAllowPublicSessionsPolicy(ctx context.Context, organization string, body bool) (*map[string]BooleanPolicyOutput, error) {
 
 	path := "/api/organizations/{organization}/policies/allow-public-sessions"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result map[string]BooleanPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetOrganizationAllowUnencryptedAwsStoragePolicy - Set organization policy: allow-unencrypted-aws-storage
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets allow-unencrypted-aws-storage policy for the organization.
+func (c *Client) SetOrganizationAllowUnencryptedAwsStoragePolicy(ctx context.Context, organization string, body bool) (*map[string]BooleanPolicyOutput, error) {
+
+	path := "/api/organizations/{organization}/policies/allow-unencrypted-aws-storage"
 	path = pathReplace(path, "organization", "simple", false, organization)
 
 	var result map[string]BooleanPolicyOutput
@@ -15392,6 +15844,41 @@ func (c *Client) ListResourceGroups(ctx context.Context, organization string, op
 	}
 
 	var result []ResourceGroup
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// GetResourceGroupCapacityReservationsParams contains the parameters for the GetResourceGroupCapacityReservations operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetResourceGroupCapacityReservationsParams struct {
+	// Filter by cloud service provider
+	Csp *string `json:"csp,omitempty"`
+}
+
+// GetResourceGroupCapacityReservations - List resource group capacity reservations
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// List the capacity reservations a resource group you can bill may use.
+func (c *Client) GetResourceGroupCapacityReservations(ctx context.Context, organization string, name string, opts ...GetResourceGroupCapacityReservationsParams) (*[]ReservationItem, error) {
+
+	path := "/api/organizations/{organization}/resource-groups/{name}/reservations"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "name", "simple", false, name)
+	var params GetResourceGroupCapacityReservationsParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "csp", "form", false, params.Csp)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result []ReservationItem
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
@@ -16523,46 +17010,6 @@ func (c *Client) PatchSingleAiProvider(ctx context.Context, organization string,
 	return &result, nil
 }
 
-// AttachAiProviderBucket - Attach bucket to AI provider
-//
-// > This is a system-level route, so the response will be independent of the currently authenticated user.
-//
-// Attach a storage bucket to an AI provider for document ingestion.
-func (c *Client) AttachAiProviderBucket(ctx context.Context, organization string, user string, name string, bucketID string, body AttachBucketInputBody) (*AiProviderResponse, error) {
-
-	path := "/api/organizations/{organization}/users/{user}/ai-providers/{name}/buckets/{bucketId}"
-	path = pathReplace(path, "organization", "simple", false, organization)
-	path = pathReplace(path, "user", "simple", false, user)
-	path = pathReplace(path, "name", "simple", false, name)
-	path = pathReplace(path, "bucketId", "simple", false, bucketID)
-
-	var result AiProviderResponse
-	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
-		return nil, parseErrorResponse(err)
-	}
-	return &result, nil
-}
-
-// DetachAiProviderBucket - Detach bucket from AI provider
-//
-// > This is a system-level route, so the response will be independent of the currently authenticated user.
-//
-// Detach a storage bucket from an AI provider.
-func (c *Client) DetachAiProviderBucket(ctx context.Context, organization string, user string, name string, bucketID string) (*AiProviderResponse, error) {
-
-	path := "/api/organizations/{organization}/users/{user}/ai-providers/{name}/buckets/{bucketId}"
-	path = pathReplace(path, "organization", "simple", false, organization)
-	path = pathReplace(path, "user", "simple", false, user)
-	path = pathReplace(path, "name", "simple", false, name)
-	path = pathReplace(path, "bucketId", "simple", false, bucketID)
-
-	var result AiProviderResponse
-	if err := c.do(ctx, "DELETE", path, nil, "", &result, "application/json", true); err != nil {
-		return nil, parseErrorResponse(err)
-	}
-	return &result, nil
-}
-
 // ReconnectCopilotProvider - Reconnect Copilot provider
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
@@ -16663,7 +17110,7 @@ func (c *Client) GetAiproviderPermissions(ctx context.Context, organization stri
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Update permissions for an AI provider.
+// Update permissions for an AI provider. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.
 func (c *Client) UpdateAiproviderPermissions(ctx context.Context, organization string, user string, name string, body UpdateAiProviderPermissionsInputBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/ai-providers/{name}/permissions"
@@ -16671,29 +17118,10 @@ func (c *Client) UpdateAiproviderPermissions(ctx context.Context, organization s
 	path = pathReplace(path, "user", "simple", false, user)
 	path = pathReplace(path, "name", "simple", false, name)
 
-	if err := c.do(ctx, "PATCH", path, body, "application/json", nil, "application/json", true); err != nil {
+	if err := c.do(ctx, "PATCH", path, body, "application/merge-patch+json", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
 	}
 	return nil
-}
-
-// ReindexAiProvider - Reindex AI provider
-//
-// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
-//
-// Reindex attached buckets to refresh the data AI can reference.
-func (c *Client) ReindexAiProvider(ctx context.Context, organization string, user string, name string) (*AiProviderResponse, error) {
-
-	path := "/api/organizations/{organization}/users/{user}/ai-providers/{name}/reindex"
-	path = pathReplace(path, "organization", "simple", false, organization)
-	path = pathReplace(path, "user", "simple", false, user)
-	path = pathReplace(path, "name", "simple", false, name)
-
-	var result AiProviderResponse
-	if err := c.do(ctx, "POST", path, nil, "", &result, "application/json", true); err != nil {
-		return nil, parseErrorResponse(err)
-	}
-	return &result, nil
 }
 
 // GetAiProviderUsage - Get AI provider usage
@@ -17075,7 +17503,7 @@ func (c *Client) UpdateCluster(ctx context.Context, organization string, user st
 // UpgradeClusterAgentParams contains the parameters for the UpgradeClusterAgent operation.
 // Required parameters are value fields; optional parameters are pointers.
 type UpgradeClusterAgentParams struct {
-	// Bypass the active-session and running-workflow busy check.
+	// Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running.
 	Force *bool `json:"force,omitempty"`
 }
 
@@ -17083,7 +17511,7 @@ type UpgradeClusterAgentParams struct {
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Tells the cluster's connected agent to update itself to the platform version. Returns 202 on dispatch; the agent restarts and reports its new version on its next heartbeat. Fails with 409 when the cluster is busy (bypass with force=true), the agent is already up to date, or the agent is too old to support platform-triggered updates.
+// Tells the cluster's connected agent to update itself to the platform version. Returns 202 on dispatch; the agent restarts and reports its new version on its next heartbeat. Fails with 409 when the cluster is busy (bypass with force=true), the agent is already up to date, or the agent is too old to support platform-triggered updates. An existing cluster's agent that old is updated instead by reconnecting the cluster from its owner's workspace, and a cloud cluster's or instance's by replacing it over pw ssh from its owner's workspace; each fails with its own 409 or 502 when it can't run.
 func (c *Client) UpgradeClusterAgent(ctx context.Context, organization string, user string, clusterName string, opts ...UpgradeClusterAgentParams) (*UpgradeAgentResponseBody, error) {
 
 	path := "/api/organizations/{organization}/users/{user}/clusters/{clusterName}/agent/upgrade"
@@ -18864,7 +19292,7 @@ func (c *Client) GetInstancePermissions(ctx context.Context, organization string
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Replaces the groups an instance is shared with and their access levels
+// Updates the groups an instance is shared with and their access levels. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.
 func (c *Client) UpdateInstancePermissions(ctx context.Context, organization string, user string, instanceName string, body UpdateInstancePermissionsInputBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/instances/{instanceName}/permissions"
@@ -18872,7 +19300,7 @@ func (c *Client) UpdateInstancePermissions(ctx context.Context, organization str
 	path = pathReplace(path, "user", "simple", false, user)
 	path = pathReplace(path, "instanceName", "simple", false, instanceName)
 
-	if err := c.do(ctx, "PATCH", path, body, "application/json", nil, "application/json", true); err != nil {
+	if err := c.do(ctx, "PATCH", path, body, "application/merge-patch+json", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
 	}
 	return nil
@@ -19639,6 +20067,43 @@ func (c *Client) UpdateResourceGroup(ctx context.Context, organization string, u
 	return &result, nil
 }
 
+// DeleteResourceGroupIcon - Remove a resource group's icon
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Clears a resource group's icon so it shows the default.
+func (c *Client) DeleteResourceGroupIcon(ctx context.Context, organization string, user string, name string) error {
+
+	path := "/api/organizations/{organization}/users/{user}/resource-groups/{name}/icon"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "user", "simple", false, user)
+	path = pathReplace(path, "name", "simple", false, name)
+
+	if err := c.do(ctx, "DELETE", path, nil, "", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// SetResourceGroupIcon - Set a resource group's icon
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets a resource group's icon from a preset or a thumbnail in the caller's library.
+func (c *Client) SetResourceGroupIcon(ctx context.Context, organization string, user string, name string, body IconRef) (*SetResourceGroupIconOutputBody, error) {
+
+	path := "/api/organizations/{organization}/users/{user}/resource-groups/{name}/icon"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "user", "simple", false, user)
+	path = pathReplace(path, "name", "simple", false, name)
+
+	var result SetResourceGroupIconOutputBody
+	if err := c.do(ctx, "PATCH", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetResourceGroupPermissions - Get resource group permissions
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -19662,7 +20127,7 @@ func (c *Client) GetResourceGroupPermissions(ctx context.Context, organization s
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Updates which groups have access to a resource group.
+// Updates which groups have access to a resource group. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.
 func (c *Client) UpdateResourceGroupPermissions(ctx context.Context, organization string, user string, name string, body UpdateResourceGroupPermissionsInputBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/resource-groups/{name}/permissions"
@@ -19670,7 +20135,7 @@ func (c *Client) UpdateResourceGroupPermissions(ctx context.Context, organizatio
 	path = pathReplace(path, "user", "simple", false, user)
 	path = pathReplace(path, "name", "simple", false, name)
 
-	if err := c.do(ctx, "PATCH", path, body, "application/json", nil, "application/json", true); err != nil {
+	if err := c.do(ctx, "PATCH", path, body, "application/merge-patch+json", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
 	}
 	return nil
@@ -20671,7 +21136,7 @@ func (c *Client) GetUserWorkspaceStatusForUser(ctx context.Context, organization
 // ListWorkersParams contains the parameters for the ListWorkers operation.
 // Required parameters are value fields; optional parameters are pointers.
 type ListWorkersParams struct {
-	// Filter by worker status.
+	// Filter by worker status, or by several separated by commas, such as queued,connected.
 	Status *string `json:"status,omitempty"`
 	// Filter by cluster ID.
 	ClusterID *string `json:"clusterId,omitempty"`
@@ -21851,7 +22316,7 @@ func (c *Client) UpdateSMTPConfig(ctx context.Context, body PutSMTPConfigInputBo
 //
 // > This is a platform-admin only route.
 //
-// Removes the SMTP integration and deletes the stored password. Email then uses the server's EMAIL_* environment variables, if set.
+// Removes the SMTP integration and deletes the stored password. The platform then stops sending email.
 func (c *Client) DeleteSMTPConfig(ctx context.Context) error {
 
 	path := "/api/platform/integrations/smtp"
@@ -21966,6 +22431,22 @@ func (c *Client) SetPlatformAllowOrganizationSessionSharingPolicy(ctx context.Co
 func (c *Client) SetPlatformAllowPublicSessionsPolicy(ctx context.Context, body bool) (*map[string]BooleanPolicyOutput, error) {
 
 	path := "/api/platform/policies/allow-public-sessions"
+
+	var result map[string]BooleanPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetPlatformAllowUnencryptedAwsStoragePolicy - Set platform policy: allow-unencrypted-aws-storage
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets the allow-unencrypted-aws-storage policy for the platform.
+func (c *Client) SetPlatformAllowUnencryptedAwsStoragePolicy(ctx context.Context, body bool) (*map[string]BooleanPolicyOutput, error) {
+
+	path := "/api/platform/policies/allow-unencrypted-aws-storage"
 
 	var result map[string]BooleanPolicyOutput
 	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
@@ -24263,14 +24744,35 @@ func (c *Client) UpdateUserSidebar(ctx context.Context, body UpdateUserSidebarIn
 	return nil
 }
 
+// ListUserThumbnailsParams contains the parameters for the ListUserThumbnails operation.
+// Required parameters are value fields; optional parameters are pointers.
+type ListUserThumbnailsParams struct {
+	// Page size.
+	Limit *int64 `json:"limit,omitempty"`
+	// Cursor from a previous page.
+	Cursor *string `json:"cursor,omitempty"`
+}
+
 // ListUserThumbnails - List user thumbnails
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
 // Returns the authenticated user's uploaded thumbnail library.
-func (c *Client) ListUserThumbnails(ctx context.Context) (*ListUserThumbnailsOutputBody, error) {
+func (c *Client) ListUserThumbnails(ctx context.Context, opts ...ListUserThumbnailsParams) (*ListUserThumbnailsOutputBody, error) {
 
 	path := "/api/user/thumbnails"
+	var params ListUserThumbnailsParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "limit", "form", false, params.Limit)
+
+	addQueryParam(queryValues, "cursor", "form", false, params.Cursor)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
 
 	var result ListUserThumbnailsOutputBody
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {

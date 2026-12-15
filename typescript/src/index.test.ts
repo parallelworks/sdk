@@ -184,3 +184,16 @@ describe('acceptLanguageFromEnv', () => {
     expect(acceptLanguageFromEnv(env)).toBe(want)
   })
 })
+
+// A web app imports the client from '@parallelworks/client/core', which ships none of what reads a credentials file
+// or runs the pw CLI.
+describe('the core client', () => {
+  it('has no factory that reads the credentials file, which the main entry adds', async () => {
+    const core = await import('./core')
+
+    expect('fromCredentialConfig' in core.Client).toBe(false)
+    expect('fromCredential' in core.Client).toBe(false)
+    expect(Client.fromCredentialConfig).toBeTypeOf('function')
+    expect(new Client('https://example.com')).toBeInstanceOf(core.Client)
+  })
+})

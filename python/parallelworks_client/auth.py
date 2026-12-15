@@ -607,15 +607,10 @@ def default_credential_config_path() -> str:
 
 def load_credential_config(path: str | None = None) -> CredentialConfig:
     """
-    Read the credentials file, falling back to the legacy ~/pw/.credentials.
-    A missing, empty or unparseable file reads as no contexts.
+    Read the credentials file. A missing, empty or unparseable file reads as no contexts.
     """
     if not path:
         path = default_credential_config_path()
-        if not os.path.exists(path) and not os.environ.get("PW_CREDENTIALS_DIR"):
-            legacy = os.path.join(Path.home(), "pw", ".credentials")
-            if os.path.exists(legacy):
-                path = legacy
     try:
         with open(path, encoding="utf-8") as f:
             data = f.read()

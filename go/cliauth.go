@@ -24,9 +24,8 @@ const (
 	cliRenewMargin = time.Minute
 )
 
-// ErrSignInExpired is returned when the pw CLI cannot provide an access token
-// for a `pw auth` sign-in and no token it provided earlier is still valid.
-var ErrSignInExpired = errors.New("the pw CLI could not provide a token for the pw auth sign-in; run pw auth again, or install pw")
+// ErrSignInExpired means the selected sign-in can no longer provide an access token.
+var ErrSignInExpired = errors.New("could not get an access token for this sign-in; sign in again")
 
 // CLIAuth authenticates as a `pw auth` sign-in. It runs
 // `pw auth token --print -o json` for a current access token instead of
