@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -38,14 +39,26 @@ func (c Config) NewTransport() *http.Transport {
 	return c.newTransport(platformProxy())
 }
 
-func (c Config) newTransport(dial func(context.Context, string, string) (net.Conn, error), serverName string) *http.Transport {
+var rootCAs = sync.OnceValue(func() *x509.CertPool {
 	pool, err := x509.SystemCertPool()
 	if err != nil {
 		pool = x509.NewCertPool()
 	}
 	pool.AppendCertsFromPEM(dodCA)
+	return pool
+})
+
+// TLSConfig is a new config for any connection to the platform: it trusts the system and DoD roots and, built with Go
+// 1.27 or later, offers CNSA 2.0's ML-KEM-1024 key exchange, falling back to P-384 and then P-256.
+func (c Config) TLSConfig() *tls.Config {
+	return &tls.Config{InsecureSkipVerify: c.InsecureTLS, RootCAs: rootCAs(), CurvePreferences: curvePreferences}
+}
+
+func (c Config) newTransport(dial func(context.Context, string, string) (net.Conn, error), serverName string) *http.Transport {
+	tlsConfig := c.TLSConfig()
+	tlsConfig.ServerName = serverName
 	transport := &http.Transport{
-		TLSClientConfig:     &tls.Config{InsecureSkipVerify: c.InsecureTLS, ServerName: serverName, RootCAs: pool},
+		TLSClientConfig:     tlsConfig,
 		TLSHandshakeTimeout: 10 * time.Second,
 		IdleConnTimeout:     90 * time.Second,
 	}

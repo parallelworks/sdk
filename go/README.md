@@ -96,6 +96,8 @@ err := parallelworks.UpdateCredentialConfig(ctx, func(cfg *parallelworks.Credent
 
 Fields of the file the SDK doesn't model, such as the bucket credentials `pw` caches, are written back unchanged. `Save` and `SaveTo` take the same lock and keep those fields too, but write the contexts as they were loaded.
 
+A network home directory can keep the lock of a process that died, so a writer removes a lock file that stays held and untouched for 10 seconds; a live holder touches its lock while it holds it. When another process takes the lock over before a save, the function runs again on the file as it is then, so it should only change `cfg`. To write the file your own way under the same lock, use `WithCredentialConfigLock`.
+
 ### Automatic Host Detection
 
 API keys (`pwt_...`) and JWT tokens contain the platform host encoded within them. Use `NewClientFromCredential` to automatically extract it:
@@ -171,11 +173,11 @@ httpClient := parallelworks.NewPlatformHTTPClient(platformhttp.Config{})
 client, err := parallelworks.NewClientFromCredentialConfig(parallelworks.WithHTTPClient(httpClient))
 ```
 
-Use this client only for the platform. It trusts the system and DoD certificate authorities and refuses redirects off the platform or ones that change the request method. Its timeout is 30 seconds. Set `httpClient.Timeout = 0` before first use for streaming requests.
+Use this client only for the platform. It trusts the system and DoD certificate authorities, offers the CNSA 2.0 ML-KEM-1024 key exchange first when built with Go 1.27 or later (falling back to P-384, then P-256), and refuses redirects off the platform or ones that change the request method. Its timeout is 30 seconds. Set `httpClient.Timeout = 0` before first use for streaming requests.
 
 `PW_PLATFORM_PROXY_HOST` is a list of `host:port` addresses separated by semicolons or commas. When set, the client dials a platform proxy instead of the request address and uses `PW_PLATFORM_PROXY_TLS_NAME` if set. Addresses published by the controller in `~/.local/state/pw/.proxy_addrs` are tried after the configured ones, or after a direct connection fails if none are configured. With no platform proxy, standard HTTP proxy settings apply.
 
-`config.DialContext()` gives non-HTTP platform connections the same route. Rebuild the transport when `config.Key()` changes. The SDK does not read `PW_INSECURE_TLS`; only set `config.InsecureTLS` for testing, since it disables certificate verification. Existing SDK clients keep their usual defaults.
+`config.DialContext()` gives non-HTTP platform connections the same route, and `config.TLSConfig()` the same TLS settings. Rebuild the transport when `config.Key()` changes. The SDK does not read `PW_INSECURE_TLS`; only set `config.InsecureTLS` for testing, since it disables certificate verification. Existing SDK clients keep their usual defaults.
 
 ### Retry
 

@@ -298,8 +298,9 @@ func (c *CredentialConfig) SaveTo(path string) error {
 	})
 }
 
-// writeCredentialFile replaces path with a 0600 file holding cfg, keeping the owner of the file it replaces.
-func writeCredentialFile(path string, cfg *CredentialConfig) error {
+// writeCredentialFile replaces path with a 0600 file holding cfg, keeping the owner of the file it replaces. confirm
+// runs right before the rename, and an error from it leaves the file as it was.
+func writeCredentialFile(path string, cfg *CredentialConfig, confirm func() error) error {
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -357,6 +358,9 @@ func writeCredentialFile(path string, cfg *CredentialConfig) error {
 		return err
 	}
 	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := confirm(); err != nil {
 		return err
 	}
 	return dir.Rename(tmpName, name)

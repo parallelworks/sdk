@@ -154,11 +154,11 @@ type APIKeyResponse struct {
 	KeyHint *string `json:"keyHint,omitempty"`
 	// When the key was last used.
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	// What the key can do. platform is everything you can do, including scopes added later; ai:inference is only the OpenAI-compatible AI endpoints.
+	// What the key can do. platform is everything you can do, including scopes added later; any other scope opens only the operations that declare it, as listed in the oauth2 security scheme, and tandem:read or tandem:write the key's user in Tandem.
 	Scopes []string `json:"scopes"`
 	// The display name of the API key.
 	Title string `json:"title"`
-	// Deprecated: read scopes. platform for a key with the platform scope, ai for one limited to ai:inference.
+	// Deprecated: read scopes. ai for a key limited to ai:inference alone, platform for any other, including one limited to other scopes.
 	Type string `json:"type"`
 }
 
@@ -188,7 +188,7 @@ type AccessManagementBody struct {
 	SSHKeys *bool `json:"sshKeys,omitempty"`
 	// Enable sudoers.d for pwsudo group; absent means unmanaged
 	SudoAccess *bool `json:"sudoAccess,omitempty"`
-	// Enable libnss_cache, nsswitch, and user/group cache file sync; absent means unmanaged
+	// Serve platform users and groups as systemd userdb records or local accounts; absent means unmanaged
 	UserPopulation *bool `json:"userPopulation,omitempty"`
 }
 
@@ -1644,6 +1644,8 @@ type Allocation struct {
 	EnforceThresholds *bool `json:"enforceThresholds,omitempty"`
 	// Estimated amount used
 	EstimatedUsed *float64 `json:"estimatedUsed,omitempty"`
+	// When the allocation's unbroken run of periods ends; in the past once its last period ended, absent without periods or between them
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// The allocation's period amounts summed by the fiscal year each period window starts in, earliest first. Absent without periods.
 	FiscalYears []AllocationFiscalYear `json:"fiscalYears,omitempty"`
 	// Whether any allocation sits under this one. Only set when reading a single allocation.
@@ -1654,6 +1656,8 @@ type Allocation struct {
 	ID *string `json:"id,omitempty"`
 	// Allocation name
 	Name string `json:"name"`
+	// When the allocation's next period starts after a gap without one; absent when no gap lies ahead
+	NextPeriodStartsAt *time.Time `json:"nextPeriodStartsAt,omitempty"`
 	// Not chargeable: the allocation only holds budget for the allocations under it, and can't be billed directly.
 	NonChargeable *bool `json:"nonChargeable,omitempty"`
 	// Parent allocation name
@@ -1662,6 +1666,8 @@ type Allocation struct {
 	Periods []AllocationPeriodAmount `json:"periods,omitempty"`
 	// Whether the allocation's unit is rated in USD (false = a raw consumption unit)
 	RatedInUsd *bool `json:"ratedInUsd,omitempty"`
+	// When the allocation's spend next starts over before it expires: its next period or month, or without periods its organization's allocation start date
+	ResetsAt *time.Time `json:"resetsAt,omitempty"`
 	// Number of resource groups currently billing this allocation
 	ResourceGroups *int64            `json:"resourceGroups,omitempty"`
 	SpendWindow    *SpendWindow      `json:"spendWindow,omitempty"`
@@ -1734,6 +1740,8 @@ type AllocationPeriod struct {
 	Name string `json:"name"`
 	// monthly splits the period into monthly windows that each get the full amount, so usage resets every month. Omit for one window.
 	Repeat *string `json:"repeat,omitempty"`
+	// Series the period belongs to, such as Fiscal years. A series' periods can't overlap. Omit for none.
+	Series *string `json:"series,omitempty"`
 	// Start of the period
 	Start time.Time `json:"start"`
 }
@@ -1846,7 +1854,7 @@ type App struct {
 type AppBody struct {
 	// Groups whose members may use the application. Empty means everyone in the organization.
 	AllowedGroups []string `json:"allowedGroups,omitempty"`
-	// Whether the user sees a consent screen. Omitted at registration, it defaults to required for a spa or native application and none otherwise. Always none for a service application, which shows no consent screen.
+	// Whether the user sees a consent screen, which only a platform-level application chooses: an organization-level one that signs people in always asks, and a service application, which shows no consent screen, never does. Omitted at registration of a platform-level application, it defaults to required for a spa or native application and none otherwise.
 	Consent *string `json:"consent,omitempty"`
 	// What the application is for.
 	Description *string `json:"description,omitempty"`
@@ -1864,7 +1872,7 @@ type AppBody struct {
 	RedirectUris []string `json:"redirectUris,omitempty"`
 	// Whether the user's session must have completed two-step verification. Turning it on revokes the credentials issued to sessions that had not.
 	RequireMfa *bool `json:"requireMfa,omitempty"`
-	// Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups and offline_access must be listed. tandem:read and tandem:write let a platform-level application act as the user in Tandem, read-only or fully, and nowhere else on the platform. A service application gets no refresh tokens, so offline_access is dropped from its list.
+	// Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups, offline_access and every delegated scope must be listed. A delegated scope lets the application act for its users where the scope opens, as GET /api/oidc/scopes lists: a web application can hold any of them, and a platform-level application of any kind tandem:read and tandem:write. A service application gets no refresh tokens, so offline_access is dropped from its list.
 	Scopes []string `json:"scopes,omitempty"`
 	// What the sub claim contains. Defaults to userId.
 	SubjectType *string `json:"subjectType,omitempty"`
@@ -1887,7 +1895,7 @@ type AppResponse struct {
 	AllowedGroups []string `json:"allowedGroups"`
 	// The OIDC client_id, generated by the platform.
 	ClientID string `json:"clientId"`
-	// Whether the user sees a consent screen.
+	// Whether the user sees a consent screen. Always required for an organization-level application that signs people in, and none for a service application.
 	Consent string `json:"consent"`
 	// When the application was registered.
 	Created time.Time `json:"created"`
@@ -1923,10 +1931,25 @@ type AppResponse struct {
 	SubjectType string `json:"subjectType"`
 }
 
+type AppScope struct {
+	// Whether the scope lets the application act for its users rather than learn who they are.
+	Delegated bool `json:"delegated"`
+	// Whether an application whose registration lists no scopes is granted it.
+	Implied bool `json:"implied"`
+	// Scopes granted with this one, as a :manage scope grants its area's :read.
+	Includes []string `json:"includes"`
+	// The scope.
+	Name string `json:"name"`
+	// The kinds of organization-level application that can be granted the scope.
+	OrganizationKinds []string `json:"organizationKinds"`
+	// The kinds of platform-level application that can be granted the scope.
+	PlatformKinds []string `json:"platformKinds"`
+}
+
 type AppUpdateBody struct {
 	// Groups whose members may use the application. Empty means everyone in the organization.
 	AllowedGroups []string `json:"allowedGroups,omitempty"`
-	// Whether the user sees a consent screen. Omitted at registration, it defaults to required for a spa or native application and none otherwise. Always none for a service application, which shows no consent screen.
+	// Whether the user sees a consent screen, which only a platform-level application chooses: an organization-level one that signs people in always asks, and a service application, which shows no consent screen, never does. Omitted at registration of a platform-level application, it defaults to required for a spa or native application and none otherwise.
 	Consent *string `json:"consent,omitempty"`
 	// What the application is for.
 	Description *string `json:"description,omitempty"`
@@ -1944,7 +1967,7 @@ type AppUpdateBody struct {
 	RedirectUris []string `json:"redirectUris,omitempty"`
 	// Whether the user's session must have completed two-step verification. Turning it on revokes the credentials issued to sessions that had not.
 	RequireMfa *bool `json:"requireMfa,omitempty"`
-	// Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups and offline_access must be listed. tandem:read and tandem:write let a platform-level application act as the user in Tandem, read-only or fully, and nowhere else on the platform. A service application gets no refresh tokens, so offline_access is dropped from its list.
+	// Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups, offline_access and every delegated scope must be listed. A delegated scope lets the application act for its users where the scope opens, as GET /api/oidc/scopes lists: a web application can hold any of them, and a platform-level application of any kind tandem:read and tandem:write. A service application gets no refresh tokens, so offline_access is dropped from its list.
 	Scopes []string `json:"scopes,omitempty"`
 	// What the sub claim contains. Defaults to userId.
 	SubjectType *string `json:"subjectType,omitempty"`
@@ -1978,6 +2001,11 @@ type ApprovalRequest struct {
 	Reason     *string           `json:"reason,omitempty"`
 	SubagentID *string           `json:"subagentId,omitempty"`
 	Tool       *string           `json:"tool,omitempty"`
+}
+
+type ApproveWorkflowInputBody struct {
+	// The request in the approveUrl a consent_required error gave an application.
+	Request string `json:"request"`
 }
 
 type AppsOutputBody struct {
@@ -3031,6 +3059,11 @@ type BillingSummaryBody struct {
 	TodayCost float64 `json:"todayCost"`
 	// How many listed resources have no estimate yet, so the totals leave them out.
 	Unpriced int64 `json:"unpriced"`
+}
+
+type BlockPlatformAppInputBody struct {
+	// True to turn the application off for the organization's members, which ends their sign-ins, tokens and the work it started for them; false to turn it back on.
+	Blocked bool `json:"blocked"`
 }
 
 type BooleanPolicyOutput struct {
@@ -4562,6 +4595,8 @@ type ConsentDecisionOutputBody struct {
 }
 
 type ConsentRequiredError struct {
+	// For a registered application acting for the user, which can't approve for them: the page where the user approves, for an hour. Run the workflow again once they have.
+	ApproveURL *string `json:"approveUrl,omitempty"`
 	// Always "consent_required" for this error type.
 	Code string `json:"code"`
 	// Will always be true, indicating this is an error response.
@@ -4760,7 +4795,7 @@ type CreateAPIKeyInputBody struct {
 	Duration *string `json:"duration,omitempty"`
 	// Seconds before the key expires, as in OAuth 2.0 expires_in, for lifetimes that are not whole days. At least 900 (15 minutes) and at most the organization's maximum API key lifetime. Not allowed with duration.
 	ExpiresIn *int64 `json:"expiresIn,omitempty"`
-	// What the key can do (RFC 6749 scopes). platform is everything you can do, including scopes added later; ai:inference is only the OpenAI-compatible AI endpoints. Defaults to platform. Not allowed with type.
+	// What the key can do (RFC 6749 scopes). platform is everything you can do, including scopes added later. Any other scope, in any combination, opens only the operations that declare it, as listed in the oauth2 security scheme, and tandem:read or tandem:write the key's user in Tandem. Defaults to platform. Not allowed with type.
 	Scopes []string `json:"scopes,omitempty"`
 	// Display name for the API key, unique among your keys. When omitted, the key is named token-YYYYMMDD-HHMMSS-xxxx, the time in UTC with a random suffix.
 	Title *string `json:"title,omitempty"`
@@ -4787,11 +4822,11 @@ type CreateAPIKeyOutputBody struct {
 	KeyHint *string `json:"keyHint,omitempty"`
 	// When the key was last used.
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	// What the key can do. platform is everything you can do, including scopes added later; ai:inference is only the OpenAI-compatible AI endpoints.
+	// What the key can do. platform is everything you can do, including scopes added later; any other scope opens only the operations that declare it, as listed in the oauth2 security scheme, and tandem:read or tandem:write the key's user in Tandem.
 	Scopes []string `json:"scopes"`
 	// The display name of the API key.
 	Title string `json:"title"`
-	// Deprecated: read scopes. platform for a key with the platform scope, ai for one limited to ai:inference.
+	// Deprecated: read scopes. ai for a key limited to ai:inference alone, platform for any other, including one limited to other scopes.
 	Type string `json:"type"`
 }
 
@@ -4800,6 +4835,13 @@ type CreateAlertBody struct {
 	Message string `json:"message"`
 	// Short, human-readable alert title.
 	Title string `json:"title"`
+}
+
+type CreateAllocationPeriodSeriesInputBody struct {
+	// Series name, such as Fiscal years
+	Name string `json:"name"`
+	// The series' periods. Their series field is ignored; they can't overlap one another or the series' existing periods.
+	Periods []AllocationPeriod `json:"periods"`
 }
 
 type CreateAppManifestInputBody struct {
@@ -5445,6 +5487,8 @@ type CreatePlatformDomainInputBody struct {
 	Domain string `json:"domain"`
 	// Platform host to send session visitors to when the session host has no CNAME record (sessions domains only)
 	FallbackDomain *string `json:"fallbackDomain,omitempty"`
+	// Allow this deployment platform domain to embed every session; defaults to true when registering a deployment platform domain
+	FrameAncestor *bool `json:"frameAncestor,omitempty"`
 	// Owning organization id; the domain becomes that organization's branded login host
 	Organization *string `json:"organization,omitempty"`
 	// PEM private key matching the certificate; never returned by the API
@@ -6452,7 +6496,8 @@ type EvaluateFirewallRequestInputBody struct {
 type Event struct {
 	Actor EventActor `json:"actor"`
 	// Event timestamp.
-	CreatedAt time.Time `json:"createdAt"`
+	CreatedAt  time.Time        `json:"createdAt"`
+	Delegation *EventDelegation `json:"delegation,omitempty"`
 	// Failure message.
 	Error *string    `json:"error,omitempty"`
 	HTTP  *EventHTTP `json:"http,omitempty"`
@@ -6490,6 +6535,13 @@ type EventActorOption struct {
 type EventActorsOutputBody struct {
 	// Distinct actors, sorted by username.
 	Actors []EventActorOption `json:"actors"`
+}
+
+type EventDelegation struct {
+	// What acted for the actor: app:<client ID> for a registered application, or a workload, such as existing-node:alice/hpc/login1.
+	Actor string `json:"actor"`
+	// The registered application's name, for an app actor whose application still exists.
+	Application *string `json:"application,omitempty"`
 }
 
 type EventHTTP struct {
@@ -7495,7 +7547,7 @@ type GetReadmeOutputBody struct {
 }
 
 type GetTermsBody struct {
-	// Markdown Terms & Conditions shown during onboarding.
+	// Markdown Terms & Conditions every user must accept.
 	TermsAndConditions string `json:"termsAndConditions"`
 }
 
@@ -9390,7 +9442,7 @@ type HeartbeatAccessManagement struct {
 	SSHKeys *bool `json:"sshKeys,omitempty"`
 	// Enable sudoers.d for pwsudo group; absent means unmanaged
 	SudoAccess *bool `json:"sudoAccess,omitempty"`
-	// Enable libnss_cache, nsswitch, and user/group cache file sync; absent means unmanaged
+	// Serve platform users and groups as systemd userdb records or local accounts; absent means unmanaged
 	UserPopulation *bool `json:"userPopulation,omitempty"`
 }
 
@@ -10750,6 +10802,13 @@ type LocalWorkflowVersionSettings struct {
 	Yaml string `json:"yaml"`
 }
 
+type LockForMaintenanceInputBody struct {
+	// When users can expect the platform back. Omit when it isn't known; the maintenance page then says only that it reopens by itself.
+	ExpectedEnd *time.Time `json:"expectedEnd,omitempty"`
+	// What users see on the maintenance page, such as what is being done.
+	Message *string `json:"message,omitempty"`
+}
+
 type LoginBannerResponse struct {
 	// Body text shown in the login page notice panel. Supports markdown formatting.
 	Body *string `json:"body,omitempty"`
@@ -10909,6 +10968,21 @@ type MachineLearningWorkspace struct {
 	User *string `json:"user,omitempty"`
 	// The workspace ID associated with the Machine Learning Workspace Studio.
 	WorkspaceID *string `json:"workspaceId,omitempty"`
+}
+
+type MaintenanceStatus struct {
+	// People other than platform administrators who used the platform in the last 15 minutes: those a lock turns away now.
+	ActiveUsers int64 `json:"activeUsers"`
+	// When users are told to expect the platform back.
+	ExpectedEnd *time.Time `json:"expectedEnd,omitempty"`
+	// Whether the platform is locked for maintenance. While it is, only platform administrators can sign in or use it; running clusters and workflow runs keep going.
+	Locked bool `json:"locked"`
+	// The administrator's message on the maintenance page.
+	Message *string `json:"message,omitempty"`
+	// When the platform was locked.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	// The platform administrator who locked it.
+	StartedBy *string `json:"startedBy,omitempty"`
 }
 
 type ManagedClusterOutputBody struct {
@@ -11723,7 +11797,7 @@ type NodeAccessManagementBody struct {
 	SSHKeys *bool `json:"sshKeys,omitempty"`
 	// Enable sudoers.d for pwsudo group
 	SudoAccess *bool `json:"sudoAccess,omitempty"`
-	// Enable libnss_cache, nsswitch, and user/group cache file sync
+	// Serve platform users and groups as systemd userdb records or local accounts
 	UserPopulation *bool `json:"userPopulation,omitempty"`
 }
 
@@ -12444,6 +12518,8 @@ type OrgBillingSettings struct {
 	AllocationSystem string `json:"allocationSystem"`
 	// Username shown on dashboards and reports for cost records without a username tag. Empty when unset.
 	DefaultBillingUsername string `json:"defaultBillingUsername"`
+	// Allocation period series new allocations budget against by default. Empty when unset.
+	DefaultPeriodSeries string `json:"defaultPeriodSeries"`
 }
 
 type OrgCodeSettings struct {
@@ -13056,6 +13132,23 @@ type PermissionEntry struct {
 	TeamName           *string   `json:"teamName,omitempty"`
 }
 
+type PlatformAppResponse struct {
+	// Whether the organization turned the application off for its members.
+	Blocked bool `json:"blocked"`
+	// The application's client ID.
+	ClientID string `json:"clientId"`
+	// What the application is for.
+	Description *string `json:"description,omitempty"`
+	// Whether a platform administrator turned the application off everywhere.
+	Disabled bool `json:"disabled"`
+	// The application kind.
+	Kind string `json:"kind"`
+	// The display name of the application.
+	Name string `json:"name"`
+	// Scopes the application may request. The delegated ones let it act for the members who sign in to it.
+	Scopes []string `json:"scopes"`
+}
+
 type PlatformAttachedStorage struct {
 	Cost *LustreCost `json:"cost,omitempty"`
 	// The resolved export path on the storage resource.
@@ -13104,7 +13197,7 @@ type PlatformDomain struct {
 	Domain string `json:"domain"`
 	// Platform host session visitors are sent to when the session host has no CNAME record
 	FallbackDomain *string `json:"fallbackDomain,omitempty"`
-	// True when this deployment platform host frames every session; organization canonical origins do not
+	// Whether this deployment platform domain can embed every session; omitted for domains where the setting does not apply
 	FrameAncestor *bool `json:"frameAncestor,omitempty"`
 	// The unique identifier of the registry entry
 	ID string `json:"id"`
@@ -13153,7 +13246,7 @@ type PlatformSettings struct {
 	EnableOnboarding *bool `json:"enableOnboarding"`
 	// Indicates if the forgot password feature is enabled on the platform.
 	ForgotPasswordEnabled bool `json:"forgotPasswordEnabled"`
-	// Indicates Terms & Conditions must be accepted during onboarding. The full document is fetched separately from /api/settings/terms. Only returned when onboarding is enabled and the text is set.
+	// Indicates Terms & Conditions are set and every user must accept them. The full document is fetched separately from /api/settings/terms. Only returned when onboarding is enabled and the text is set.
 	HasTermsAndConditions *bool `json:"hasTermsAndConditions,omitempty"`
 	// User's preferred language
 	Language *string `json:"language,omitempty"`
@@ -13161,10 +13254,14 @@ type PlatformSettings struct {
 	LicenseExpiresAt *time.Time `json:"licenseExpiresAt,omitempty"`
 	// Indicates if the license is in the grace period. Only returned when needsLicense is true.
 	LicenseGracePeriod *bool `json:"licenseGracePeriod,omitempty"`
-	// If set, the maintenance message will show as an alert on all pages of the platform.
+	// When the platform is expected back from maintenance, if an administrator said.
+	MaintenanceExpectedEnd *time.Time `json:"maintenanceExpectedEnd,omitempty"`
+	// The administrator's message on the maintenance page, while the platform is locked.
 	MaintenanceMessage *string `json:"maintenanceMessage,omitempty"`
-	// Indicates if the platform is in maintenance mode, preventing certain actions.
+	// Indicates the platform is locked for maintenance: only platform administrators can sign in or use it until it ends.
 	MaintenanceMode *bool `json:"maintenanceMode,omitempty"`
+	// When the platform was locked for maintenance.
+	MaintenanceStartedAt *time.Time `json:"maintenanceStartedAt,omitempty"`
 	// The maximum number of days an API key can be valid for, resolved from the max-api-key-ttl policy, or 730 when no policy is set. Omitted when the policy is Unlimited. Only returned if the user is authenticated.
 	MaxAPIKeyTTLDays *int64 `json:"maxApiKeyTtlDays,omitempty"`
 	// The megabytes one cluster or instance file download or upload can carry, resolved from the max-compute-transfer-mb policy, or 200 when no policy is set. Omitted when the policy is Unlimited or the compute explorer preview is off. Only returned if the user is authenticated.
@@ -13175,6 +13272,8 @@ type PlatformSettings struct {
 	NeedsOnboarding *bool `json:"needsOnboarding,omitempty"`
 	// Indicates if the platform needs initial setup (first user and organization creation). Only returned when true.
 	NeedsSetup *bool `json:"needsSetup,omitempty"`
+	// Indicates the user must accept the current Terms & Conditions, because they never accepted them or they changed since. Only returned when true.
+	NeedsTermsAcceptance *bool `json:"needsTermsAcceptance,omitempty"`
 	// Whether the onboarding wizard shows the Resources step, per the user's organization. Only returned while the user needs onboarding.
 	OnboardingResourcesStep *bool `json:"onboardingResourcesStep,omitempty"`
 	// Whether the onboarding wizard shows the Workflows step, per the user's organization. Only returned while the user needs onboarding.
@@ -13302,7 +13401,7 @@ type PlatformSettingsAdmin struct {
 	SSHHostKeyVerification string `json:"sshHostKeyVerification"`
 	// Whether to advertise resumable SSH sessions, letting tunneled connections to supporting agents survive tunnel drops and ingress restarts. Off by default; turning it off takes effect at once: new connections are no longer resumable.
 	SSHResumeEnabled bool `json:"sshResumeEnabled"`
-	// Markdown Terms & Conditions shown to new users during onboarding. Empty disables the prompt.
+	// Markdown Terms & Conditions every user must accept: new users during onboarding, existing users after it is added or changed. Empty disables the prompt.
 	TermsAndConditions *string `json:"termsAndConditions,omitempty"`
 	// Whether the Changelog page serves the changelog bundled into this build instead of fetching the live one from parallelworks.com. Off by default; turn it on for air-gapped deployments.
 	UseBuiltinChangelog bool `json:"useBuiltinChangelog"`
@@ -15241,11 +15340,13 @@ type ReportBody struct {
 	// Custom range end (YYYY-MM-DD).
 	EndDate *string                `json:"endDate,omitempty"`
 	Filters SavedCostReportFilters `json:"filters"`
-	// Grouping dimension: type, subtype, user, sku, resource (the cluster or storage a cloud cost was for) or resourceType.
+	// Grouping dimension: type, subtype, user, sku, allocation, resource (the cluster or storage a cloud cost was for) or resourceType.
 	GroupBy string `json:"groupBy"`
 	// Report name.
-	Name     string                   `json:"name"`
-	Schedule *SavedCostReportSchedule `json:"schedule,omitempty"`
+	Name string `json:"name"`
+	// Names of more allocations to report on together with allocation. They must count in the same unit.
+	OtherAllocations []string                 `json:"otherAllocations,omitempty"`
+	Schedule         *SavedCostReportSchedule `json:"schedule,omitempty"`
 	// Custom range start (YYYY-MM-DD).
 	StartDate *string `json:"startDate,omitempty"`
 	// Named time range or 'Custom'.
@@ -15585,8 +15686,8 @@ type ResourceGroupResource struct {
 type ResourceQuota struct {
 	// CPU in cores
 	CPU float64 `json:"cpu"`
-	// GPU count
-	Gpu float64 `json:"gpu"`
+	// GPU count; absent when the quota sets no GPU limit
+	Gpu *float64 `json:"gpu,omitempty"`
 	// Memory in MB
 	Memory float64 `json:"memory"`
 }
@@ -16044,11 +16145,13 @@ type SavedReportDto struct {
 	// Whether the caller created this report.
 	Mine bool `json:"mine"`
 	// Whether the caller unsubscribed from this report.
-	Muted     bool                     `json:"muted"`
-	Name      string                   `json:"name"`
-	Schedule  *SavedCostReportSchedule `json:"schedule,omitempty"`
-	StartDate *string                  `json:"startDate,omitempty"`
-	Stats     ReportStats              `json:"stats"`
+	Muted bool   `json:"muted"`
+	Name  string `json:"name"`
+	// Names of the allocations reported on together with allocation.
+	OtherAllocations []string                 `json:"otherAllocations,omitempty"`
+	Schedule         *SavedCostReportSchedule `json:"schedule,omitempty"`
+	StartDate        *string                  `json:"startDate,omitempty"`
+	Stats            ReportStats              `json:"stats"`
 	// Whether the caller receives this report (not muted).
 	Subscribed bool      `json:"subscribed"`
 	TimeRange  string    `json:"timeRange"`
@@ -17180,7 +17283,7 @@ type TimeSeriesPoint struct {
 }
 
 type TokenBody struct {
-	// Opaque access token for the userinfo endpoint; for a token exchange, the issued token itself
+	// Opaque access token for the userinfo endpoint and, when the grant holds delegated scopes, for the one resource it was issued for; for a token exchange, the issued token itself
 	AccessToken *string `json:"access_token,omitempty"`
 	// The authorization details granted, set only for a pw agent enrollment by device code
 	AuthorizationDetails []AuthorizationDetail `json:"authorization_details,omitempty"`
@@ -17507,7 +17610,7 @@ type UpdateAccessManagementBody struct {
 	SSHKeys *bool `json:"sshKeys,omitempty"`
 	// Enable sudoers.d for pwsudo group. Send null to stop managing it.
 	SudoAccess *bool `json:"sudoAccess,omitempty"`
-	// Enable libnss_cache, nsswitch, and user/group cache file sync. Send null to stop managing it.
+	// Serve platform users and groups as systemd userdb records or local accounts. Send null to stop managing it.
 	UserPopulation *bool `json:"userPopulation,omitempty"`
 }
 
@@ -17549,9 +17652,9 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	HavenStage *string `json:"havenStage,omitempty"`
 	// TLS passthrough rules, replacing the current list. Empty list removes all rules.
 	HostForwards []HostForwardSetting `json:"hostForwards,omitempty"`
-	// The maintenance message to show.
+	// The message on the maintenance page.
 	MaintenanceMessage *string `json:"maintenanceMessage,omitempty"`
-	// Whether to enable maintenance mode.
+	// Whether to lock the platform for maintenance, so only platform administrators can use it. PUT /api/platform/maintenance also sets when it is expected back.
 	MaintenanceMode *bool `json:"maintenanceMode,omitempty"`
 	// Minimum agent semantic version. Empty disables enforcement.
 	MinimumAgentVersion *string                `json:"minimumAgentVersion,omitempty"`
@@ -17586,7 +17689,7 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	SSHHostKeyVerification *string `json:"sshHostKeyVerification,omitempty"`
 	// Whether to advertise resumable SSH sessions to clients.
 	SSHResumeEnabled *bool `json:"sshResumeEnabled,omitempty"`
-	// Markdown Terms & Conditions shown to new users during onboarding. Empty disables the prompt.
+	// Markdown Terms & Conditions every user must accept: new users during onboarding, existing users after it is added or changed. Empty disables the prompt.
 	TermsAndConditions *string `json:"termsAndConditions,omitempty"`
 	// Whether the Changelog page serves the changelog bundled into this build instead of fetching the live one.
 	UseBuiltinChangelog *bool `json:"useBuiltinChangelog,omitempty"`
@@ -17605,6 +17708,8 @@ type UpdateAllocationPeriodInputBody struct {
 	Name *string `json:"name,omitempty"`
 	// Change how the period repeats; none makes it one window. Only a period that hasn't started can change.
 	Repeat *string `json:"repeat,omitempty"`
+	// Move the period into this series; empty takes it out of its series.
+	Series *string `json:"series,omitempty"`
 	// New start. Only a period that hasn't started can move its start, and never into the past.
 	Start *time.Time `json:"start,omitempty"`
 }
@@ -17829,6 +17934,8 @@ type UpdatePlatformDomainBody struct {
 	Default *bool `json:"default,omitempty"`
 	// Platform host to send session visitors to when the session host has no CNAME record (sessions domains only); an empty string clears it
 	FallbackDomain *string `json:"fallbackDomain,omitempty"`
+	// Allow this deployment platform domain to embed every session
+	FrameAncestor *bool `json:"frameAncestor,omitempty"`
 	// Owning organization id; an empty string clears the owner
 	Organization *string `json:"organization,omitempty"`
 	// PEM private key matching the certificate; never returned by the API
@@ -17878,7 +17985,7 @@ type UpdateReportBody struct {
 }
 
 type UpdateReservationBody struct {
-	// Name of the allocation the reservation bills under the flexible allocation system. The group follows the allocation's mapping unless also set.
+	// Name of the allocation the reservation bills under the flexible allocation system. Costs through the end of the current UTC day stay with the previous allocation, unless it was also set today. The group follows the allocation's mapping unless also set.
 	Allocation *string `json:"allocation,omitempty"`
 	// Reservation description.
 	Description *string `json:"description,omitempty"`
@@ -18387,15 +18494,6 @@ type WebAuthnCredentialDescriptor struct {
 	Type string `json:"type"`
 }
 
-type WebAuthnMfaPolicyOutput struct {
-	// Level of the policy
-	Level string `json:"level"`
-	// Name of the policy
-	Name *string `json:"name,omitempty"`
-	// Required security key level
-	Value string `json:"value"`
-}
-
 type WebAuthnRegAuthenticatorSelection struct {
 	// Required authenticator attachment
 	AuthenticatorAttachment *string `json:"authenticatorAttachment,omitempty"`
@@ -18563,6 +18661,19 @@ type WorkflowAgentAliveUpdate struct {
 type WorkflowAgentResponse struct {
 	// indicates if the agent and it's subprocesses should be stopped
 	ShouldStop *bool `json:"shouldStop,omitempty"`
+}
+
+type WorkflowApproval struct {
+	// The application that ran the workflow.
+	Application string `json:"application"`
+	// Workflow permissions that need approval.
+	Permissions []string `json:"permissions,omitempty"`
+	// For a repository's workflow, the repository the approval applies to. Approving covers every workflow in it.
+	Repository *string `json:"repository,omitempty"`
+	// User variables the workflow needs approval to read.
+	Variables []ConsentVariable `json:"variables,omitempty"`
+	// The workflow that needs approval.
+	Workflow string `json:"workflow"`
 }
 
 type WorkflowItem struct {

@@ -13,7 +13,7 @@ importers:
         version: link:..
     devDependencies:
       '@types/node':
-        specifier: ^26.2.0
+        specifier: ^26.6.12
         version: 26.6.12
 
 packages:

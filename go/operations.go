@@ -9097,7 +9097,7 @@ type GetOidcAuthorizeParams struct {
 	IDTokenHint *string `json:"id_token_hint,omitempty"`
 	// Must be query, the default
 	ResponseMode *string `json:"response_mode,omitempty"`
-	// Resource indicator (RFC 8707). An application granted tandem:read or tandem:write gets a token for https://<platform host>/tandem whether or not it names it, and any other value is invalid_target
+	// Resource indicator (RFC 8707): https://<platform host> for the platform API, or https://<platform host>/tandem for Tandem. A grant is for each resource its delegated scopes act on whether or not the request names it, and naming some keeps it to those; naming one its scopes don't act on is invalid_target. A grant with no delegated scope ignores it unless it names Tandem.
 	Resource *[]string `json:"resource,omitempty"`
 }
 
@@ -9475,6 +9475,22 @@ func (c *Client) PostOidcRevoke(ctx context.Context, body *map[string]any) (*Tok
 	return &result, nil
 }
 
+// ListOidcAppScopes - List the scopes an OIDC application can be granted
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Lists every scope a registered application can request, what each includes, and which kinds of application can hold it at each level.
+func (c *Client) ListOidcAppScopes(ctx context.Context) (*[]AppScope, error) {
+
+	path := "/api/oidc/scopes"
+
+	var result []AppScope
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetOidcSectorIdentifier - Get OIDC sector_identifier_uri document
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -9498,7 +9514,7 @@ func (c *Client) GetOidcSectorIdentifier(ctx context.Context, authMethodID strin
 //
 // Redeems an authorization code, or rotates a refresh token, for an ID token and an opaque access token (RFC 6749 sections 4.1.3 and 6).
 //
-// The body is `application/x-www-form-urlencoded`. To redeem a code, send `grant_type=authorization_code`, `code`, `redirect_uri`, and `code_verifier` for PKCE. To refresh, send `grant_type=refresh_token`, a `refresh_token` issued for the `offline_access` scope, and an optional `scope` that can narrow but never widen the original grant; the response carries a new refresh token, and presenting a spent one again revokes every token descended from it. A confidential client authenticates with `client_id` and `client_secret`, either in the body or with HTTP Basic; a public client sends `client_id` and relies on PKCE. A grant holding tandem:read or tandem:write is for Tandem (RFC 8707): its access token opens https://<platform host>/tandem and nothing else on the platform, and a `resource` sent on either grant must name that URL or is `invalid_target`.
+// The body is `application/x-www-form-urlencoded`. To redeem a code, send `grant_type=authorization_code`, `code`, `redirect_uri`, and `code_verifier` for PKCE. To refresh, send `grant_type=refresh_token`, a `refresh_token` issued for the `offline_access` scope, and an optional `scope` that can narrow but never widen the original grant; the response carries a new refresh token, and presenting a spent one again revokes every token descended from it. A confidential client authenticates with `client_id` and `client_secret`, either in the body or with HTTP Basic; a public client sends `client_id` and relies on PKCE. A grant holding delegated scopes is for the resources they act on (RFC 8707): the platform API at https://<platform host>, and Tandem at https://<platform host>/tandem for tandem:read and tandem:write. Each access token is for one of them, carries only its scopes and opens nothing else; send `resource` on either grant to choose it, which a grant covering both needs. Naming a resource the grant doesn't cover is `invalid_target`.
 //
 // The pw CLI polls here with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and the `device_code` from the device authorization endpoint, and is told `authorization_pending`, `slow_down`, `expired_token`, or `access_denied` until the user decides. For a `pw agent connect` device code, the `access_token` is a single-use bootstrap token for the registration endpoint, with `scope=agent_enrollment` and `authorization_details`, and no ID or refresh token.
 //
@@ -10296,6 +10312,23 @@ func (c *Client) GetOrgUsageSummary(ctx context.Context, organization string, op
 
 	var result OrgUsageSummaryResponse
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// CreateAllocationPeriodSeries - Create an allocation period series
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Creates a set of periods under one series name, such as an organization's fiscal years, terms or quarters. A series' periods can't overlap.
+func (c *Client) CreateAllocationPeriodSeries(ctx context.Context, organization string, body CreateAllocationPeriodSeriesInputBody) (*[]AllocationPeriod, error) {
+
+	path := "/api/organizations/{organization}/allocation-period-series"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result []AllocationPeriod
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
@@ -11130,7 +11163,7 @@ func (c *Client) DeleteOrganizationAuthMethod(ctx context.Context, organization 
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Returns the organization's effective billing settings, resolved from the flexible-allocation-system, allocation-start-date, and default-billing-username policies with defaults applied.
+// Returns the organization's effective billing settings, resolved from the flexible-allocation-system, allocation-start-date, default-billing-username, and default-period-series policies with defaults applied.
 func (c *Client) GetOrganizationBillingSettings(ctx context.Context, organization string) (*OrgBillingSettings, error) {
 
 	path := "/api/organizations/{organization}/billing-settings"
@@ -14875,6 +14908,41 @@ func (c *Client) RevealOrgOidcAppSecret(ctx context.Context, organization string
 	return &result, nil
 }
 
+// ListOrgPlatformOidcApps - List platform-level OIDC applications
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Lists the applications a platform administrator registered for every organization, and whether this one turned each off for its members. Requires an organization administrator.
+func (c *Client) ListOrgPlatformOidcApps(ctx context.Context, organization string) (*[]PlatformAppResponse, error) {
+
+	path := "/api/organizations/{organization}/oidc/platform-apps"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result []PlatformAppResponse
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// BlockOrgPlatformOidcApp - Turn a platform-level OIDC application off or on
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Turns a platform-level application off for the organization's members, or back on. Turning it off ends their sign-ins to it, its tokens and consent, and the work it started for them. Requires an organization administrator.
+func (c *Client) BlockOrgPlatformOidcApp(ctx context.Context, organization string, clientID string, body BlockPlatformAppInputBody) (*PlatformAppResponse, error) {
+
+	path := "/api/organizations/{organization}/oidc/platform-apps/{clientId}"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "clientId", "simple", false, clientID)
+
+	var result PlatformAppResponse
+	if err := c.do(ctx, "PATCH", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SetOrganizationOwner - Set organization owner
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -15079,6 +15147,23 @@ func (c *Client) SetOrganizationDefaultBillingUsernamePolicy(ctx context.Context
 	return &result, nil
 }
 
+// SetOrganizationDefaultPeriodSeriesPolicy - Set organization policy: default-period-series
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets the allocation period series, such as Fiscal years, that new allocations budget against by default. The create form preselects its period covering today; the API still treats an allocation created without periods as budgeting over all time.
+func (c *Client) SetOrganizationDefaultPeriodSeriesPolicy(ctx context.Context, organization string, body string) (*map[string]StringPolicyOutput, error) {
+
+	path := "/api/organizations/{organization}/policies/default-period-series"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result map[string]StringPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SetOrganizationDisableDeviceLoginPolicy - Set organization policy: disable-device-login
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -15117,30 +15202,13 @@ func (c *Client) SetOrganizationDisablePasswordLoginPolicy(ctx context.Context, 
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Sets whether the organization's members must complete multi-factor authentication to sign in. Only platform admins can change this.
-func (c *Client) SetOrganizationEnforceMfaPolicy(ctx context.Context, organization string, body bool) (*map[string]Policy, error) {
+// Sets how strong an authentication factor the organization's members must present to sign in. Organization admins can raise the level, but only platform admins can set it below the platform's level.
+func (c *Client) SetOrganizationEnforceMfaPolicy(ctx context.Context, organization string, body string) (*map[string]Policy, error) {
 
 	path := "/api/organizations/{organization}/policies/enforce-mfa"
 	path = pathReplace(path, "organization", "simple", false, organization)
 
 	var result map[string]Policy
-	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
-		return nil, parseErrorResponse(err)
-	}
-	return &result, nil
-}
-
-// SetOrganizationEnforceWebauthnMfaPolicy - Set organization policy: enforce-webauthn-mfa
-//
-// > This is a system-level route, so the response will be independent of the currently authenticated user.
-//
-// Sets enforce-webauthn-mfa policy for the organization.
-func (c *Client) SetOrganizationEnforceWebauthnMfaPolicy(ctx context.Context, organization string, body string) (*map[string]WebAuthnMfaPolicyOutput, error) {
-
-	path := "/api/organizations/{organization}/policies/enforce-webauthn-mfa"
-	path = pathReplace(path, "organization", "simple", false, organization)
-
-	var result map[string]WebAuthnMfaPolicyOutput
 	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
@@ -15429,6 +15497,8 @@ type GetAllocationUsageByDayParams struct {
 	EndDate *string `json:"endDate,omitempty"`
 	// Fields to break each day down by.
 	GroupBy *[]string `json:"groupBy,omitempty"`
+	// Names of more allocations to report on together with this one. They must count in the same unit.
+	OtherAllocations *[]string `json:"otherAllocations,omitempty"`
 	// Include the allocations nested below this one, in the same unit.
 	IncludeDescendants *bool `json:"includeDescendants,omitempty"`
 	// Filter: comma-separated types
@@ -15470,6 +15540,8 @@ func (c *Client) GetAllocationUsageByDay(ctx context.Context, organization strin
 
 	addQueryParam(queryValues, "groupBy", "form", true, params.GroupBy)
 
+	addQueryParam(queryValues, "otherAllocations", "form", true, params.OtherAllocations)
+
 	addQueryParam(queryValues, "includeDescendants", "form", false, params.IncludeDescendants)
 
 	addQueryParam(queryValues, "type", "form", false, params.Type)
@@ -15504,6 +15576,8 @@ func (c *Client) GetAllocationUsageByDay(ctx context.Context, organization strin
 type GetAllocationUsageEventsFilterOptionsParams struct {
 	// Include values that appear only in live realtime cost estimates.
 	Realtime *bool `json:"realtime,omitempty"`
+	// Names of more allocations to report on together with this one. They must count in the same unit.
+	OtherAllocations *[]string `json:"otherAllocations,omitempty"`
 	// Include the allocations nested below this one, in the same unit.
 	IncludeDescendants *bool `json:"includeDescendants,omitempty"`
 }
@@ -15524,6 +15598,8 @@ func (c *Client) GetAllocationUsageEventsFilterOptions(ctx context.Context, orga
 	}
 	queryValues := url.Values{}
 	addQueryParam(queryValues, "realtime", "form", false, params.Realtime)
+
+	addQueryParam(queryValues, "otherAllocations", "form", true, params.OtherAllocations)
 
 	addQueryParam(queryValues, "includeDescendants", "form", false, params.IncludeDescendants)
 
@@ -22375,6 +22451,60 @@ func (c *Client) SetPlatformLicense(ctx context.Context, body LicenseData) error
 	return nil
 }
 
+// GetPlatformMaintenance - Get platform maintenance
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Returns whether the platform is locked for maintenance, the message and expected end users see, and how many people a lock turns away.
+func (c *Client) GetPlatformMaintenance(ctx context.Context) (*MaintenanceStatus, error) {
+
+	path := "/api/platform/maintenance"
+
+	var result MaintenanceStatus
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// LockPlatformForMaintenance - Lock the platform for maintenance
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Locks the platform for maintenance, or changes the message and expected end of the lock already on. Until maintenance ends, only platform administrators can sign in or use the platform, and everyone else's open terminals, sessions and tunnels are closed. Running clusters and workflow runs keep going.
+func (c *Client) LockPlatformForMaintenance(ctx context.Context, body LockForMaintenanceInputBody) (*MaintenanceStatus, error) {
+
+	path := "/api/platform/maintenance"
+
+	var result MaintenanceStatus
+	if err := c.do(ctx, "PUT", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// EndPlatformMaintenance - End platform maintenance
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This is a platform-admin only route.
+//
+// Reopens the platform to everyone.
+func (c *Client) EndPlatformMaintenance(ctx context.Context) (*MaintenanceStatus, error) {
+
+	path := "/api/platform/maintenance"
+
+	var result MaintenanceStatus
+	if err := c.do(ctx, "DELETE", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetPlatformPolicies - Get platform policies
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -22615,16 +22745,16 @@ func (c *Client) SetPlatformDisablePwMobileSignInPolicy(ctx context.Context, bod
 	return &result, nil
 }
 
-// SetPlatformEnforceWebauthnMfaPolicy - Set platform policy: enforce-webauthn-mfa
+// SetPlatformEnforceMfaPolicy - Set platform policy: enforce-mfa
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Sets the enforce-webauthn-mfa policy for the platform.
-func (c *Client) SetPlatformEnforceWebauthnMfaPolicy(ctx context.Context, body string) (*map[string]WebAuthnMfaPolicyOutput, error) {
+// Sets how strong an authentication factor every member must present to sign in. Organizations can raise the level but not lower it.
+func (c *Client) SetPlatformEnforceMfaPolicy(ctx context.Context, body string) (*map[string]Policy, error) {
 
-	path := "/api/platform/policies/enforce-webauthn-mfa"
+	path := "/api/platform/policies/enforce-mfa"
 
-	var result map[string]WebAuthnMfaPolicyOutput
+	var result map[string]Policy
 	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
@@ -23745,7 +23875,7 @@ func (c *Client) GetPlatformSettings(ctx context.Context) (*PlatformSettings, er
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Records the user's acceptance of the platform Terms & Conditions during onboarding.
+// Records the user's acceptance of the current platform Terms & Conditions.
 func (c *Client) AcceptTerms(ctx context.Context) (*AcceptTermsBody, error) {
 
 	path := "/api/settings/accept-terms"
@@ -23845,7 +23975,7 @@ func (c *Client) CompleteOnboarding(ctx context.Context) (*CompleteOnboardingBod
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Returns the platform Terms & Conditions document shown during onboarding.
+// Returns the platform Terms & Conditions document every user must accept.
 func (c *Client) GetTerms(ctx context.Context) (*GetTermsBody, error) {
 
 	path := "/api/settings/terms"
@@ -24987,6 +25117,50 @@ func (c *Client) GetUserSSHPublicKeysLegacy(ctx context.Context, username string
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
+}
+
+// GetWorkflowApprovalParams contains the parameters for the GetWorkflowApproval operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetWorkflowApprovalParams struct {
+	// The request in the approveUrl a consent_required error gave an application.
+	Request string `json:"request"`
+}
+
+// GetWorkflowApproval - Get Workflow Approval
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Reads what an application's run of a workflow needs you to approve, from the approveUrl its consent_required error gave it.
+func (c *Client) GetWorkflowApproval(ctx context.Context, params GetWorkflowApprovalParams) (*WorkflowApproval, error) {
+
+	path := "/api/workflow-approvals"
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "request", "form", false, params.Request)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result WorkflowApproval
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// ApproveWorkflow - Approve Workflow
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Approves the variables and permissions an application's run of a workflow needs, so the application's next run of it starts.
+func (c *Client) ApproveWorkflow(ctx context.Context, body ApproveWorkflowInputBody) error {
+
+	path := "/api/workflow-approvals"
+
+	if err := c.do(ctx, "POST", path, body, "application/json", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
 }
 
 // ListWorkflowPermissions - List workflow permissions

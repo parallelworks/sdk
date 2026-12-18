@@ -191,19 +191,19 @@ func (a *OAuthAuth) commitLogin(ctx context.Context, name, canonical, org, crede
 	}
 	var pinned oauthSession
 	for {
-		unlock, err := lockConfigPath(ctx, a.fileLock)
+		lock, err := lockCredentialsPath(ctx, a.fileLock)
 		if err != nil {
 			return oauthLogin{}, err
 		}
 		cfg, old, err := a.stageLogin(name, canonical, org, credential)
 		if err != nil {
-			unlock()
+			lock.unlock()
 			return oauthLogin{}, err
 		}
 		s := old.session
 		if pinned.marker() == "" && s.marker() != "" {
 			// Take locks in rotation order, then re-read the refresh token a concurrent renewal may have replaced.
-			unlock()
+			lock.unlock()
 			release, err := lockConfigPath(ctx, oauthRotationLock(a.fileLock, s.marker()))
 			if err != nil {
 				return oauthLogin{}, err
@@ -212,7 +212,7 @@ func (a *OAuthAuth) commitLogin(ctx context.Context, name, canonical, org, crede
 			pinned = s
 			continue
 		}
-		defer unlock()
+		defer lock.unlock()
 		if s.marker() != pinned.marker() || s.KeychainAccount != pinned.KeychainAccount && (s.KeychainAccount != "" || s.RefreshToken != "") {
 			return oauthLogin{}, ErrContextAlreadyExists
 		}
@@ -237,7 +237,7 @@ func (a *OAuthAuth) commitLogin(ctx context.Context, name, canonical, org, crede
 		if err := ctx.Err(); err != nil {
 			return oauthLogin{}, err
 		}
-		return old, writeCredentialFile(a.path, cfg)
+		return old, writeCredentialFile(a.path, cfg, lock.Confirm)
 	}
 }
 

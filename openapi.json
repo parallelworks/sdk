@@ -183,11 +183,29 @@
             "type": "string"
           },
           "scopes": {
-            "description": "What the key can do. platform is everything you can do, including scopes added later; ai:inference is only the OpenAI-compatible AI endpoints.",
+            "description": "What the key can do. platform is everything you can do, including scopes added later; any other scope opens only the operations that declare it, as listed in the oauth2 security scheme, and tandem:read or tandem:write the key's user in Tandem.",
             "items": {
               "enum": [
                 "platform",
-                "ai:inference"
+                "ai:inference",
+                "allocations:read",
+                "clusters:manage",
+                "clusters:read",
+                "events:read",
+                "instances:manage",
+                "instances:read",
+                "kubernetes:deploy",
+                "kubernetes:read",
+                "reports:read",
+                "sessions:manage",
+                "sessions:read",
+                "storage:data",
+                "storage:manage",
+                "storage:read",
+                "tandem:read",
+                "tandem:write",
+                "workflows:read",
+                "workflows:run"
               ],
               "type": "string"
             },
@@ -198,7 +216,7 @@
             "type": "string"
           },
           "type": {
-            "description": "Deprecated: read scopes. platform for a key with the platform scope, ai for one limited to ai:inference.",
+            "description": "Deprecated: read scopes. ai for a key limited to ai:inference alone, platform for any other, including one limited to other scopes.",
             "enum": [
               "platform",
               "ai"
@@ -290,7 +308,7 @@
             "type": "boolean"
           },
           "userPopulation": {
-            "description": "Enable libnss_cache, nsswitch, and user/group cache file sync; absent means unmanaged",
+            "description": "Serve platform users and groups as systemd userdb records or local accounts; absent means unmanaged",
             "type": "boolean"
           }
         },
@@ -4928,6 +4946,12 @@
             "readOnly": true,
             "type": "number"
           },
+          "expiresAt": {
+            "description": "When the allocation's unbroken run of periods ends; in the past once its last period ended, absent without periods or between them",
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          },
           "fiscalYears": {
             "description": "The allocation's period amounts summed by the fiscal year each period window starts in, earliest first. Absent without periods.",
             "items": {
@@ -4962,6 +4986,12 @@
             "patternDescription": "allocation name can only contain letters, digits, hyphens, underscores, and single spaces between words.",
             "type": "string"
           },
+          "nextPeriodStartsAt": {
+            "description": "When the allocation's next period starts after a gap without one; absent when no gap lies ahead",
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          },
           "nonChargeable": {
             "description": "Not chargeable: the allocation only holds budget for the allocations under it, and can't be billed directly.",
             "type": "boolean"
@@ -4984,6 +5014,12 @@
             "description": "Whether the allocation's unit is rated in USD (false = a raw consumption unit)",
             "readOnly": true,
             "type": "boolean"
+          },
+          "resetsAt": {
+            "description": "When the allocation's spend next starts over before it expires: its next period or month, or without periods its organization's allocation start date",
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
           },
           "resourceGroups": {
             "description": "Number of resource groups currently billing this allocation",
@@ -5222,6 +5258,11 @@
             "enum": [
               "monthly"
             ],
+            "type": "string"
+          },
+          "series": {
+            "description": "Series the period belongs to, such as Fiscal years. A series' periods can't overlap. Omit for none.",
+            "maxLength": 255,
             "type": "string"
           },
           "start": {
@@ -5625,7 +5666,7 @@
             ]
           },
           "consent": {
-            "description": "Whether the user sees a consent screen. Omitted at registration, it defaults to required for a spa or native application and none otherwise. Always none for a service application, which shows no consent screen.",
+            "description": "Whether the user sees a consent screen, which only a platform-level application chooses: an organization-level one that signs people in always asks, and a service application, which shows no consent screen, never does. Omitted at registration of a platform-level application, it defaults to required for a spa or native application and none otherwise.",
             "enum": [
               "none",
               "required"
@@ -5663,6 +5704,8 @@
             "description": "The display name of the application. Required when registering; omit it on an update to keep the stored name.",
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "^\\S",
+            "patternDescription": "free of leading spaces",
             "type": "string"
           },
           "postLogoutRedirectUris": {
@@ -5690,7 +5733,7 @@
             "type": "boolean"
           },
           "scopes": {
-            "description": "Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups and offline_access must be listed. tandem:read and tandem:write let a platform-level application act as the user in Tandem, read-only or fully, and nowhere else on the platform. A service application gets no refresh tokens, so offline_access is dropped from its list.",
+            "description": "Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups, offline_access and every delegated scope must be listed. A delegated scope lets the application act for its users where the scope opens, as GET /api/oidc/scopes lists: a web application can hold any of them, and a platform-level application of any kind tandem:read and tandem:write. A service application gets no refresh tokens, so offline_access is dropped from its list.",
             "items": {
               "type": "string"
             },
@@ -5762,7 +5805,7 @@
             "type": "string"
           },
           "consent": {
-            "description": "Whether the user sees a consent screen.",
+            "description": "Whether the user sees a consent screen. Always required for an organization-level application that signs people in, and none for a service application.",
             "enum": [
               "none",
               "required"
@@ -5895,6 +5938,92 @@
         ],
         "type": "object"
       },
+      "AppScope": {
+        "additionalProperties": false,
+        "properties": {
+          "delegated": {
+            "description": "Whether the scope lets the application act for its users rather than learn who they are.",
+            "type": "boolean"
+          },
+          "implied": {
+            "description": "Whether an application whose registration lists no scopes is granted it.",
+            "type": "boolean"
+          },
+          "includes": {
+            "description": "Scopes granted with this one, as a :manage scope grants its area's :read.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The scope.",
+            "enum": [
+              "openid",
+              "profile",
+              "email",
+              "groups",
+              "offline_access",
+              "ai:inference",
+              "allocations:read",
+              "clusters:manage",
+              "clusters:read",
+              "events:read",
+              "instances:manage",
+              "instances:read",
+              "kubernetes:deploy",
+              "kubernetes:read",
+              "platform",
+              "reports:read",
+              "sessions:manage",
+              "sessions:read",
+              "storage:data",
+              "storage:manage",
+              "storage:read",
+              "tandem:read",
+              "tandem:write",
+              "workflows:read",
+              "workflows:run"
+            ],
+            "type": "string"
+          },
+          "organizationKinds": {
+            "description": "The kinds of organization-level application that can be granted the scope.",
+            "items": {
+              "enum": [
+                "web",
+                "spa",
+                "native",
+                "service"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "platformKinds": {
+            "description": "The kinds of platform-level application that can be granted the scope.",
+            "items": {
+              "enum": [
+                "web",
+                "spa",
+                "native",
+                "service"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "includes",
+          "delegated",
+          "implied",
+          "organizationKinds",
+          "platformKinds"
+        ],
+        "type": "object"
+      },
       "AppUpdateBody": {
         "additionalProperties": false,
         "properties": {
@@ -5909,7 +6038,7 @@
             ]
           },
           "consent": {
-            "description": "Whether the user sees a consent screen. Omitted at registration, it defaults to required for a spa or native application and none otherwise. Always none for a service application, which shows no consent screen.",
+            "description": "Whether the user sees a consent screen, which only a platform-level application chooses: an organization-level one that signs people in always asks, and a service application, which shows no consent screen, never does. Omitted at registration of a platform-level application, it defaults to required for a spa or native application and none otherwise.",
             "enum": [
               "none",
               "required"
@@ -5947,6 +6076,8 @@
             "description": "The display name of the application. Required when registering; omit it on an update to keep the stored name.",
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "^\\S",
+            "patternDescription": "free of leading spaces",
             "type": "string"
           },
           "postLogoutRedirectUris": {
@@ -5974,7 +6105,7 @@
             "type": "boolean"
           },
           "scopes": {
-            "description": "Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups and offline_access must be listed. tandem:read and tandem:write let a platform-level application act as the user in Tandem, read-only or fully, and nowhere else on the platform. A service application gets no refresh tokens, so offline_access is dropped from its list.",
+            "description": "Scopes the application may request. Omitted at registration, it defaults to openid, profile, and email; groups, offline_access and every delegated scope must be listed. A delegated scope lets the application act for its users where the scope opens, as GET /api/oidc/scopes lists: a web application can hold any of them, and a platform-level application of any kind tandem:read and tandem:write. A service application gets no refresh tokens, so offline_access is dropped from its list.",
             "items": {
               "type": "string"
             },
@@ -6112,6 +6243,19 @@
           "id",
           "kind",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "ApproveWorkflowInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "description": "The request in the approveUrl a consent_required error gave an application.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request"
         ],
         "type": "object"
       },
@@ -9700,6 +9844,19 @@
           "todayCost",
           "hourlyCost",
           "unpriced"
+        ],
+        "type": "object"
+      },
+      "BlockPlatformAppInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "True to turn the application off for the organization's members, which ends their sign-ins, tokens and the work it started for them; false to turn it back on.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "blocked"
         ],
         "type": "object"
       },
@@ -14155,6 +14312,10 @@
       "ConsentRequiredError": {
         "additionalProperties": false,
         "properties": {
+          "approveUrl": {
+            "description": "For a registered application acting for the user, which can't approve for them: the page where the user approves, for an hour. Run the workflow again once they have.",
+            "type": "string"
+          },
           "code": {
             "description": "Always \"consent_required\" for this error type.",
             "type": "string"
@@ -14760,11 +14921,29 @@
             "type": "integer"
           },
           "scopes": {
-            "description": "What the key can do (RFC 6749 scopes). platform is everything you can do, including scopes added later; ai:inference is only the OpenAI-compatible AI endpoints. Defaults to platform. Not allowed with type.",
+            "description": "What the key can do (RFC 6749 scopes). platform is everything you can do, including scopes added later. Any other scope, in any combination, opens only the operations that declare it, as listed in the oauth2 security scheme, and tandem:read or tandem:write the key's user in Tandem. Defaults to platform. Not allowed with type.",
             "items": {
               "enum": [
                 "platform",
-                "ai:inference"
+                "ai:inference",
+                "allocations:read",
+                "clusters:manage",
+                "clusters:read",
+                "events:read",
+                "instances:manage",
+                "instances:read",
+                "kubernetes:deploy",
+                "kubernetes:read",
+                "reports:read",
+                "sessions:manage",
+                "sessions:read",
+                "storage:data",
+                "storage:manage",
+                "storage:read",
+                "tandem:read",
+                "tandem:write",
+                "workflows:read",
+                "workflows:run"
               ],
               "type": "string"
             },
@@ -14836,11 +15015,29 @@
             "type": "string"
           },
           "scopes": {
-            "description": "What the key can do. platform is everything you can do, including scopes added later; ai:inference is only the OpenAI-compatible AI endpoints.",
+            "description": "What the key can do. platform is everything you can do, including scopes added later; any other scope opens only the operations that declare it, as listed in the oauth2 security scheme, and tandem:read or tandem:write the key's user in Tandem.",
             "items": {
               "enum": [
                 "platform",
-                "ai:inference"
+                "ai:inference",
+                "allocations:read",
+                "clusters:manage",
+                "clusters:read",
+                "events:read",
+                "instances:manage",
+                "instances:read",
+                "kubernetes:deploy",
+                "kubernetes:read",
+                "reports:read",
+                "sessions:manage",
+                "sessions:read",
+                "storage:data",
+                "storage:manage",
+                "storage:read",
+                "tandem:read",
+                "tandem:write",
+                "workflows:read",
+                "workflows:run"
               ],
               "type": "string"
             },
@@ -14851,7 +15048,7 @@
             "type": "string"
           },
           "type": {
-            "description": "Deprecated: read scopes. platform for a key with the platform scope, ai for one limited to ai:inference.",
+            "description": "Deprecated: read scopes. ai for a key limited to ai:inference alone, platform for any other, including one limited to other scopes.",
             "enum": [
               "platform",
               "ai"
@@ -14888,6 +15085,34 @@
         "required": [
           "title",
           "message"
+        ],
+        "type": "object"
+      },
+      "CreateAllocationPeriodSeriesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Series name, such as Fiscal years",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "periods": {
+            "description": "The series' periods. Their series field is ignored; they can't overlap one another or the series' existing periods.",
+            "items": {
+              "$ref": "#/components/schemas/AllocationPeriod"
+            },
+            "maxItems": 120,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "periods"
         ],
         "type": "object"
       },
@@ -16804,6 +17029,10 @@
             "description": "Platform host to send session visitors to when the session host has no CNAME record (sessions domains only)",
             "maxLength": 253,
             "type": "string"
+          },
+          "frameAncestor": {
+            "description": "Allow this deployment platform domain to embed every session; defaults to true when registering a deployment platform domain",
+            "type": "boolean"
           },
           "organization": {
             "description": "Owning organization id; the domain becomes that organization's branded login host",
@@ -19946,6 +20175,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "delegation": {
+            "$ref": "#/components/schemas/EventDelegation",
+            "description": "Set when something acted for the actor, such as a registered application with a delegated token."
+          },
           "error": {
             "description": "Failure message.",
             "type": "string"
@@ -20062,6 +20295,23 @@
         },
         "required": [
           "actors"
+        ],
+        "type": "object"
+      },
+      "EventDelegation": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "What acted for the actor: app:\u003cclient ID\u003e for a registered application, or a workload, such as existing-node:alice/hpc/login1.",
+            "type": "string"
+          },
+          "application": {
+            "description": "The registered application's name, for an app actor whose application still exists.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor"
         ],
         "type": "object"
       },
@@ -22773,7 +23023,7 @@
         "additionalProperties": false,
         "properties": {
           "termsAndConditions": {
-            "description": "Markdown Terms \u0026 Conditions shown during onboarding.",
+            "description": "Markdown Terms \u0026 Conditions every user must accept.",
             "type": "string"
           }
         },
@@ -27613,7 +27863,7 @@
             "type": "boolean"
           },
           "userPopulation": {
-            "description": "Enable libnss_cache, nsswitch, and user/group cache file sync; absent means unmanaged",
+            "description": "Serve platform users and groups as systemd userdb records or local accounts; absent means unmanaged",
             "type": "boolean"
           }
         },
@@ -32262,6 +32512,22 @@
         ],
         "type": "object"
       },
+      "LockForMaintenanceInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedEnd": {
+            "description": "When users can expect the platform back. Omit when it isn't known; the maintenance page then says only that it reopens by itself.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "description": "What users see on the maintenance page, such as what is being done.",
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "LoginBannerResponse": {
         "additionalProperties": false,
         "properties": {
@@ -32754,6 +33020,43 @@
           "tags",
           "description",
           "network"
+        ],
+        "type": "object"
+      },
+      "MaintenanceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "activeUsers": {
+            "description": "People other than platform administrators who used the platform in the last 15 minutes: those a lock turns away now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "expectedEnd": {
+            "description": "When users are told to expect the platform back.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "locked": {
+            "description": "Whether the platform is locked for maintenance. While it is, only platform administrators can sign in or use it; running clusters and workflow runs keep going.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The administrator's message on the maintenance page.",
+            "type": "string"
+          },
+          "startedAt": {
+            "description": "When the platform was locked.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "startedBy": {
+            "description": "The platform administrator who locked it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "locked",
+          "activeUsers"
         ],
         "type": "object"
       },
@@ -35417,7 +35720,7 @@
             "type": "boolean"
           },
           "userPopulation": {
-            "description": "Enable libnss_cache, nsswitch, and user/group cache file sync",
+            "description": "Serve platform users and groups as systemd userdb records or local accounts",
             "type": "boolean"
           }
         },
@@ -37931,12 +38234,20 @@
           "defaultBillingUsername": {
             "description": "Username shown on dashboards and reports for cost records without a username tag. Empty when unset.",
             "type": "string"
+          },
+          "defaultPeriodSeries": {
+            "description": "Allocation period series new allocations budget against by default. Empty when unset.",
+            "examples": [
+              "Fiscal years"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "allocationSystem",
           "allocationStartDate",
-          "defaultBillingUsername"
+          "defaultBillingUsername",
+          "defaultPeriodSeries"
         ],
         "type": "object"
       },
@@ -39841,6 +40152,60 @@
         ],
         "type": "object"
       },
+      "PlatformAppResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "Whether the organization turned the application off for its members.",
+            "type": "boolean"
+          },
+          "clientId": {
+            "description": "The application's client ID.",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the application is for.",
+            "type": "string"
+          },
+          "disabled": {
+            "description": "Whether a platform administrator turned the application off everywhere.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "The application kind.",
+            "enum": [
+              "web",
+              "spa",
+              "native",
+              "service"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The display name of the application.",
+            "type": "string"
+          },
+          "scopes": {
+            "description": "Scopes the application may request. The delegated ones let it act for the members who sign in to it.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clientId",
+          "name",
+          "kind",
+          "scopes",
+          "disabled",
+          "blocked"
+        ],
+        "type": "object"
+      },
       "PlatformAttachedStorage": {
         "additionalProperties": false,
         "properties": {
@@ -39979,7 +40344,7 @@
             "type": "string"
           },
           "frameAncestor": {
-            "description": "True when this deployment platform host frames every session; organization canonical origins do not",
+            "description": "Whether this deployment platform domain can embed every session; omitted for domains where the setting does not apply",
             "readOnly": true,
             "type": "boolean"
           },
@@ -40139,7 +40504,7 @@
             "type": "boolean"
           },
           "hasTermsAndConditions": {
-            "description": "Indicates Terms \u0026 Conditions must be accepted during onboarding. The full document is fetched separately from /api/settings/terms. Only returned when onboarding is enabled and the text is set.",
+            "description": "Indicates Terms \u0026 Conditions are set and every user must accept them. The full document is fetched separately from /api/settings/terms. Only returned when onboarding is enabled and the text is set.",
             "type": "boolean"
           },
           "language": {
@@ -40166,16 +40531,26 @@
             "description": "Indicates if the license is in the grace period. Only returned when needsLicense is true.",
             "type": "boolean"
           },
+          "maintenanceExpectedEnd": {
+            "description": "When the platform is expected back from maintenance, if an administrator said.",
+            "format": "date-time",
+            "type": "string"
+          },
           "maintenanceMessage": {
-            "description": "If set, the maintenance message will show as an alert on all pages of the platform.",
+            "description": "The administrator's message on the maintenance page, while the platform is locked.",
             "examples": [
-              "The platform is currently undergoing maintenance."
+              "Upgrading the storage backend."
             ],
             "type": "string"
           },
           "maintenanceMode": {
-            "description": "Indicates if the platform is in maintenance mode, preventing certain actions.",
+            "description": "Indicates the platform is locked for maintenance: only platform administrators can sign in or use it until it ends.",
             "type": "boolean"
+          },
+          "maintenanceStartedAt": {
+            "description": "When the platform was locked for maintenance.",
+            "format": "date-time",
+            "type": "string"
           },
           "maxApiKeyTtlDays": {
             "description": "The maximum number of days an API key can be valid for, resolved from the max-api-key-ttl policy, or 730 when no policy is set. Omitted when the policy is Unlimited. Only returned if the user is authenticated.",
@@ -40197,6 +40572,10 @@
           },
           "needsSetup": {
             "description": "Indicates if the platform needs initial setup (first user and organization creation). Only returned when true.",
+            "type": "boolean"
+          },
+          "needsTermsAcceptance": {
+            "description": "Indicates the user must accept the current Terms \u0026 Conditions, because they never accepted them or they changed since. Only returned when true.",
             "type": "boolean"
           },
           "onboardingResourcesStep": {
@@ -40560,7 +40939,7 @@
             "type": "boolean"
           },
           "termsAndConditions": {
-            "description": "Markdown Terms \u0026 Conditions shown to new users during onboarding. Empty disables the prompt.",
+            "description": "Markdown Terms \u0026 Conditions every user must accept: new users during onboarding, existing users after it is added or changed. Empty disables the prompt.",
             "type": "string"
           },
           "useBuiltinChangelog": {
@@ -46653,12 +47032,13 @@
             "description": "Cost dimension filters."
           },
           "groupBy": {
-            "description": "Grouping dimension: type, subtype, user, sku, resource (the cluster or storage a cloud cost was for) or resourceType.",
+            "description": "Grouping dimension: type, subtype, user, sku, allocation, resource (the cluster or storage a cloud cost was for) or resourceType.",
             "enum": [
               "type",
               "subtype",
               "user",
               "sku",
+              "allocation",
               "resource",
               "resourceType"
             ],
@@ -46668,6 +47048,17 @@
             "description": "Report name.",
             "minLength": 1,
             "type": "string"
+          },
+          "otherAllocations": {
+            "description": "Names of more allocations to report on together with allocation. They must count in the same unit.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
           },
           "schedule": {
             "$ref": "#/components/schemas/SavedCostReportSchedule",
@@ -47742,7 +48133,7 @@
             "type": "number"
           },
           "gpu": {
-            "description": "GPU count",
+            "description": "GPU count; absent when the quota sets no GPU limit",
             "examples": [
               1
             ],
@@ -47760,8 +48151,7 @@
         },
         "required": [
           "cpu",
-          "memory",
-          "gpu"
+          "memory"
         ],
         "type": "object"
       },
@@ -49092,6 +49482,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "otherAllocations": {
+            "description": "Names of the allocations reported on together with allocation.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "schedule": {
             "$ref": "#/components/schemas/SavedCostReportSchedule"
@@ -51275,6 +51675,7 @@
                 "windows-credential-key",
                 "auth-method-credential-key",
                 "tandem-credentials-key",
+                "mac-key",
                 "platform-key",
                 "github-app",
                 "slack",
@@ -52771,7 +53172,7 @@
         "additionalProperties": false,
         "properties": {
           "access_token": {
-            "description": "Opaque access token for the userinfo endpoint; for a token exchange, the issued token itself",
+            "description": "Opaque access token for the userinfo endpoint and, when the grant holds delegated scopes, for the one resource it was issued for; for a token exchange, the issued token itself",
             "type": "string"
           },
           "authorization_details": {
@@ -53374,7 +53775,7 @@
             ]
           },
           "userPopulation": {
-            "description": "Enable libnss_cache, nsswitch, and user/group cache file sync. Send null to stop managing it.",
+            "description": "Serve platform users and groups as systemd userdb records or local accounts. Send null to stop managing it.",
             "type": [
               "boolean",
               "null"
@@ -53489,11 +53890,11 @@
             "type": "array"
           },
           "maintenanceMessage": {
-            "description": "The maintenance message to show.",
+            "description": "The message on the maintenance page.",
             "type": "string"
           },
           "maintenanceMode": {
-            "description": "Whether to enable maintenance mode.",
+            "description": "Whether to lock the platform for maintenance, so only platform administrators can use it. PUT /api/platform/maintenance also sets when it is expected back.",
             "type": "boolean"
           },
           "minimumAgentVersion": {
@@ -53572,7 +53973,7 @@
             "type": "boolean"
           },
           "termsAndConditions": {
-            "description": "Markdown Terms \u0026 Conditions shown to new users during onboarding. Empty disables the prompt.",
+            "description": "Markdown Terms \u0026 Conditions every user must accept: new users during onboarding, existing users after it is added or changed. Empty disables the prompt.",
             "type": "string"
           },
           "useBuiltinChangelog": {
@@ -53619,6 +54020,11 @@
               "none",
               "monthly"
             ],
+            "type": "string"
+          },
+          "series": {
+            "description": "Move the period into this series; empty takes it out of its series.",
+            "maxLength": 255,
             "type": "string"
           },
           "start": {
@@ -54326,6 +54732,10 @@
             "maxLength": 253,
             "type": "string"
           },
+          "frameAncestor": {
+            "description": "Allow this deployment platform domain to embed every session",
+            "type": "boolean"
+          },
           "organization": {
             "description": "Owning organization id; an empty string clears the owner",
             "type": "string"
@@ -54468,7 +54878,7 @@
         "additionalProperties": false,
         "properties": {
           "allocation": {
-            "description": "Name of the allocation the reservation bills under the flexible allocation system. The group follows the allocation's mapping unless also set.",
+            "description": "Name of the allocation the reservation bills under the flexible allocation system. Costs through the end of the current UTC day stay with the previous allocation, unless it was also set today. The group follows the allocation's mapping unless also set.",
             "minLength": 1,
             "type": "string"
           },
@@ -56056,43 +56466,6 @@
         ],
         "type": "object"
       },
-      "WebAuthnMfaPolicyOutput": {
-        "additionalProperties": false,
-        "properties": {
-          "level": {
-            "description": "Level of the policy",
-            "examples": [
-              "platform"
-            ],
-            "readOnly": true,
-            "type": "string"
-          },
-          "name": {
-            "description": "Name of the policy",
-            "examples": [
-              "enforce-webauthn-mfa"
-            ],
-            "readOnly": true,
-            "type": "string"
-          },
-          "value": {
-            "description": "Required security key level",
-            "enum": [
-              "hardware",
-              "fips"
-            ],
-            "examples": [
-              "hardware"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "level",
-          "value"
-        ],
-        "type": "object"
-      },
       "WebAuthnRegAuthenticatorSelection": {
         "additionalProperties": false,
         "properties": {
@@ -56581,6 +56954,48 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "WorkflowApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "application": {
+            "description": "The application that ran the workflow.",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Workflow permissions that need approval.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "repository": {
+            "description": "For a repository's workflow, the repository the approval applies to. Approving covers every workflow in it.",
+            "type": "string"
+          },
+          "variables": {
+            "description": "User variables the workflow needs approval to read.",
+            "items": {
+              "$ref": "#/components/schemas/ConsentVariable"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "workflow": {
+            "description": "The workflow that needs approval.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "workflow"
+        ],
         "type": "object"
       },
       "WorkflowItem": {
@@ -57497,6 +57912,38 @@
         "in": "cookie",
         "name": "__Host-pw.sso",
         "type": "apiKey"
+      },
+      "oauth2": {
+        "description": "Scopes an API key or a registered application's token can be limited to. A limited credential opens only the operations that list one of its scopes, and platform, full access, opens every one of them. An operation that lists scopes also lists the platform's own credentials, which it takes too.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/api/oidc/authorize",
+            "refreshUrl": "/api/oidc/token",
+            "scopes": {
+              "ai:inference": "Call AI models through the OpenAI-compatible gateway, under the user's own model access.",
+              "allocations:read": "Read the allocations the user can use and their usage.",
+              "clusters:manage": "Start and stop the user's clusters, and change their definition, storage and alerts.",
+              "clusters:read": "List the user's clusters and read their status, nodes and cost estimate.",
+              "code:session": "Minted by the platform for a pw code session's daemon, and never requested by a key or an application: the AI gateway and the organization's pw code settings.",
+              "events:read": "Read the events of the resources the user can see.",
+              "instances:manage": "Start and stop the user's instances.",
+              "instances:read": "List the user's instances and read their status.",
+              "kubernetes:deploy": "Deploy, upgrade, roll back and restart workloads and Helm charts in the user's Kubernetes namespaces. A workload it deploys can use the namespace's Secrets.",
+              "kubernetes:read": "Read the Kubernetes namespaces, quotas and workloads the user can reach, but no secret.",
+              "platform": "Everything the user can do on the platform, including scopes added later. A registered application holding it can run any code as the user, but still can't change their credentials or sign-in, give approvals for them, or use an administrator role.",
+              "reports:read": "Read usage reports and the saved reports the user can see.",
+              "sessions:manage": "Start, restart and stop the user's sessions.",
+              "sessions:read": "List the user's sessions and read their status.",
+              "storage:data": "Get credentials for the user's buckets that last at most an hour, to read and write their data.",
+              "storage:manage": "Attach storage to and detach it from the user's clusters and instances.",
+              "storage:read": "List the user's buckets, NFS and disks and read their status.",
+              "workflows:read": "Read the user's workflows, their run history and the runs' logs.",
+              "workflows:run": "Run the user's saved workflows and marketplace workflows, and cancel their runs. A workflow that needs the user's approval for its secrets or permissions waits until they give it in the platform."
+            },
+            "tokenUrl": "/api/oidc/token"
+          }
+        },
+        "type": "oauth2"
       },
       "registrationToken": {
         "description": "An initial access token the platform issued to a workload (RFC 7591), or the registration access token its registration returned (RFC 7592). Only the client registration endpoints take it.",
@@ -66965,6 +67412,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List allocations",
         "tags": [
           "Allocations"
@@ -67780,6 +68243,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List buckets",
         "tags": [
           "Buckets"
@@ -68034,6 +68518,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Clusters",
         "tags": [
           "Clusters"
@@ -73546,6 +74051,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "code:session"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get piko settings",
         "tags": [
           "Organization"
@@ -73682,6 +74203,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List disks",
         "tags": [
           "Disks"
@@ -74073,6 +74615,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "events:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Resource Events",
         "tags": [
           "Events"
@@ -74161,6 +74719,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "events:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Resource Event Actors",
         "tags": [
           "Events"
@@ -74368,6 +74942,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "events:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Export Resource Events",
         "tags": [
           "Events"
@@ -74400,6 +74990,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "events:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Event Types",
         "tags": [
           "Events"
@@ -74638,6 +75244,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Helm chart default values",
         "tags": [
           "Kubernetes"
@@ -75562,6 +76184,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes clusters",
         "tags": [
           "Kubernetes"
@@ -75628,6 +76266,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Lustre",
         "tags": [
           "Lustre"
@@ -79055,6 +79714,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List NFS",
         "tags": [
           "NFS"
@@ -79670,12 +80350,12 @@
             }
           },
           {
-            "description": "Resource indicator (RFC 8707). An application granted tandem:read or tandem:write gets a token for https://\u003cplatform host\u003e/tandem whether or not it names it, and any other value is invalid_target",
+            "description": "Resource indicator (RFC 8707): https://\u003cplatform host\u003e for the platform API, or https://\u003cplatform host\u003e/tandem for Tandem. A grant is for each resource its delegated scopes act on whether or not the request names it, and naming some keeps it to those; naming one its scopes don't act on is invalid_target. A grant with no delegated scope ignores it unless it names Tandem.",
             "explode": false,
             "in": "query",
             "name": "resource",
             "schema": {
-              "description": "Resource indicator (RFC 8707). An application granted tandem:read or tandem:write gets a token for https://\u003cplatform host\u003e/tandem whether or not it names it, and any other value is invalid_target",
+              "description": "Resource indicator (RFC 8707): https://\u003cplatform host\u003e for the platform API, or https://\u003cplatform host\u003e/tandem for Tandem. A grant is for each resource its delegated scopes act on whether or not the request names it, and naming some keeps it to those; naming one its scopes don't act on is invalid_target. A grant with no delegated scope ignores it unless it names Tandem.",
               "items": {
                 "type": "string"
               },
@@ -80658,6 +81338,44 @@
         ]
       }
     },
+    "/api/oidc/scopes": {
+      "get": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nLists every scope a registered application can request, what each includes, and which kinds of application can hold it at each level.",
+        "operationId": "list-oidc-app-scopes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AppScope"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the scopes an OIDC application can be granted",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/api/oidc/sso/{authMethodId}/sector-identifier": {
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the JSON array of redirect URIs that an upstream OIDC provider fetches when this URL is registered as `sector_identifier_uri` (OIDC Core 1.0 § 5).",
@@ -80710,7 +81428,7 @@
     },
     "/api/oidc/token": {
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRedeems an authorization code, or rotates a refresh token, for an ID token and an opaque access token (RFC 6749 sections 4.1.3 and 6).\n\nThe body is `application/x-www-form-urlencoded`. To redeem a code, send `grant_type=authorization_code`, `code`, `redirect_uri`, and `code_verifier` for PKCE. To refresh, send `grant_type=refresh_token`, a `refresh_token` issued for the `offline_access` scope, and an optional `scope` that can narrow but never widen the original grant; the response carries a new refresh token, and presenting a spent one again revokes every token descended from it. A confidential client authenticates with `client_id` and `client_secret`, either in the body or with HTTP Basic; a public client sends `client_id` and relies on PKCE. A grant holding tandem:read or tandem:write is for Tandem (RFC 8707): its access token opens https://\u003cplatform host\u003e/tandem and nothing else on the platform, and a `resource` sent on either grant must name that URL or is `invalid_target`.\n\nThe pw CLI polls here with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and the `device_code` from the device authorization endpoint, and is told `authorization_pending`, `slow_down`, `expired_token`, or `access_denied` until the user decides. For a `pw agent connect` device code, the `access_token` is a single-use bootstrap token for the registration endpoint, with `scope=agent_enrollment` and `authorization_details`, and no ID or refresh token.\n\nA service application or Kubernetes cluster gets an ID token for a user through the token exchange grant (RFC 8693), the exec-credential pattern kubectl uses. Send `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, the application's `client_id` (or `audience`), `subject_token` set to the user's platform API key or pw CLI access token (a Kubernetes cluster also accepts the user's platform token; an ACTIVATE mobile app access token is refused), `subject_token_type=urn:ietf:params:oauth:token-type:access_token`, and optionally `requested_token_type=urn:ietf:params:oauth:token-type:id_token` and a narrowing `scope`. These clients hold no secret, so none is sent. The response carries the ID token in `access_token`, with `issued_token_type=urn:ietf:params:oauth:token-type:id_token` and `token_type=N_A`. Any other kind of application is refused with `unauthorized_client`, or with `invalid_target` when only `audience` names it.\n\nA client registered at the registration endpoint authenticates with `private_key_jwt` (RFC 7523 section 2.2): send `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` JWT signed with ES256 by its registered key, with no other client credential. The JWT's `iss` and `sub` are the `client_id`, `aud` is the issuer identifier from the discovery document and nothing else, `exp` is at most 5 minutes away, and `jti` is unique, since each assertion is accepted once. A `client_id` sent beside it must match. Its key is accepted for 90 days from when it was registered or last replaced through the registration endpoint. A failed authentication is `invalid_client` with status 401.\n\nSuch a client exchanges for a short-lived access token for the one user it was registered for (RFC 8693): send the token exchange grant with its client assertion, `subject_token` set to a second ES256 JWT it signs with the same key, with `iss` its `client_id`, `sub` `user:\u003cusername\u003e`, the same `aud`, `exp` and single-use `jti` rules, and `subject_token_type=urn:ietf:params:oauth:token-type:jwt`. `requested_token_type` may be `urn:ietf:params:oauth:token-type:access_token`; `actor_token` and `scope` are refused, and `audience` or `resource` may only name the platform's own URL. The response carries the access token, `issued_token_type=urn:ietf:params:oauth:token-type:access_token`, `token_type=Bearer` and `expires_in`, and no refresh token: exchange again before it expires. A subject token that does not verify is `invalid_request`.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRedeems an authorization code, or rotates a refresh token, for an ID token and an opaque access token (RFC 6749 sections 4.1.3 and 6).\n\nThe body is `application/x-www-form-urlencoded`. To redeem a code, send `grant_type=authorization_code`, `code`, `redirect_uri`, and `code_verifier` for PKCE. To refresh, send `grant_type=refresh_token`, a `refresh_token` issued for the `offline_access` scope, and an optional `scope` that can narrow but never widen the original grant; the response carries a new refresh token, and presenting a spent one again revokes every token descended from it. A confidential client authenticates with `client_id` and `client_secret`, either in the body or with HTTP Basic; a public client sends `client_id` and relies on PKCE. A grant holding delegated scopes is for the resources they act on (RFC 8707): the platform API at https://\u003cplatform host\u003e, and Tandem at https://\u003cplatform host\u003e/tandem for tandem:read and tandem:write. Each access token is for one of them, carries only its scopes and opens nothing else; send `resource` on either grant to choose it, which a grant covering both needs. Naming a resource the grant doesn't cover is `invalid_target`.\n\nThe pw CLI polls here with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and the `device_code` from the device authorization endpoint, and is told `authorization_pending`, `slow_down`, `expired_token`, or `access_denied` until the user decides. For a `pw agent connect` device code, the `access_token` is a single-use bootstrap token for the registration endpoint, with `scope=agent_enrollment` and `authorization_details`, and no ID or refresh token.\n\nA service application or Kubernetes cluster gets an ID token for a user through the token exchange grant (RFC 8693), the exec-credential pattern kubectl uses. Send `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, the application's `client_id` (or `audience`), `subject_token` set to the user's platform API key or pw CLI access token (a Kubernetes cluster also accepts the user's platform token; an ACTIVATE mobile app access token is refused), `subject_token_type=urn:ietf:params:oauth:token-type:access_token`, and optionally `requested_token_type=urn:ietf:params:oauth:token-type:id_token` and a narrowing `scope`. These clients hold no secret, so none is sent. The response carries the ID token in `access_token`, with `issued_token_type=urn:ietf:params:oauth:token-type:id_token` and `token_type=N_A`. Any other kind of application is refused with `unauthorized_client`, or with `invalid_target` when only `audience` names it.\n\nA client registered at the registration endpoint authenticates with `private_key_jwt` (RFC 7523 section 2.2): send `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` JWT signed with ES256 by its registered key, with no other client credential. The JWT's `iss` and `sub` are the `client_id`, `aud` is the issuer identifier from the discovery document and nothing else, `exp` is at most 5 minutes away, and `jti` is unique, since each assertion is accepted once. A `client_id` sent beside it must match. Its key is accepted for 90 days from when it was registered or last replaced through the registration endpoint. A failed authentication is `invalid_client` with status 401.\n\nSuch a client exchanges for a short-lived access token for the one user it was registered for (RFC 8693): send the token exchange grant with its client assertion, `subject_token` set to a second ES256 JWT it signs with the same key, with `iss` its `client_id`, `sub` `user:\u003cusername\u003e`, the same `aud`, `exp` and single-use `jti` rules, and `subject_token_type=urn:ietf:params:oauth:token-type:jwt`. `requested_token_type` may be `urn:ietf:params:oauth:token-type:access_token`; `actor_token` and `scope` are refused, and `audience` or `resource` may only name the platform's own URL. The response carries the access token, `issued_token_type=urn:ietf:params:oauth:token-type:access_token`, `token_type=Bearer` and `expires_in`, and no refresh token: exchange again before it expires. A subject token that does not verify is `invalid_request`.",
         "operationId": "post-oidc-token",
         "requestBody": {
           "content": {
@@ -80998,6 +81716,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "ai:inference"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Create chat completion",
         "tags": [
           "AI Chat"
@@ -81030,6 +81764,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "ai:inference"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List available AI models",
         "tags": [
           "AI Chat"
@@ -81123,6 +81873,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "ai:inference"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Create response (OpenAI Responses API)",
         "tags": [
           "AI Chat"
@@ -82836,6 +83602,69 @@
         ]
       }
     },
+    "/api/organizations/{organization}/allocation-period-series": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a set of periods under one series name, such as an organization's fiscal years, terms or quarters. A series' periods can't overlap.",
+        "operationId": "create-allocation-period-series",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAllocationPeriodSeriesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AllocationPeriod"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create an allocation period series",
+        "tags": [
+          "Allocations"
+        ]
+      }
+    },
     "/api/organizations/{organization}/allocation-periods": {
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the organization's allocation periods, earliest first.",
@@ -82883,6 +83712,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List allocation periods",
         "tags": [
           "Allocations"
@@ -83043,6 +83888,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get an allocation period",
         "tags": [
           "Allocations"
@@ -83678,6 +84539,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get a budget allocation",
         "tags": [
           "Allocations"
@@ -83915,6 +84792,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List resource groups funded by an allocation",
         "tags": [
           "Allocations"
@@ -84217,6 +85110,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List usage events for an allocation",
         "tags": [
           "Allocations"
@@ -85278,7 +86187,7 @@
     },
     "/api/organizations/{organization}/billing-settings": {
       "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the organization's effective billing settings, resolved from the flexible-allocation-system, allocation-start-date, and default-billing-username policies with defaults applied.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the organization's effective billing settings, resolved from the flexible-allocation-system, allocation-start-date, default-billing-username, and default-period-series policies with defaults applied.",
         "operationId": "get-organization-billing-settings",
         "parameters": [
           {
@@ -88995,6 +89904,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "allocations:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List fiscal years",
         "tags": [
           "Allocations"
@@ -90253,6 +91178,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes ConfigMaps and Secrets",
         "tags": [
           "Kubernetes",
@@ -90343,6 +91284,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes Helm Charts",
         "tags": [
           "Kubernetes",
@@ -90408,6 +91365,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get all Kubernetes namespaces",
         "tags": [
           "Kubernetes"
@@ -90471,6 +91444,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List enriched Kubernetes namespaces",
         "tags": [
           "Kubernetes Namespaces"
@@ -90544,6 +91533,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes nodes",
         "tags": [
           "Kubernetes",
@@ -90624,6 +91629,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes resource quotas",
         "tags": [
           "Kubernetes",
@@ -90714,6 +91735,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes services",
         "tags": [
           "Kubernetes",
@@ -90820,6 +91857,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes storage resources",
         "tags": [
           "Kubernetes",
@@ -90927,6 +91980,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes workloads",
         "tags": [
           "Kubernetes",
@@ -91416,6 +92485,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Helm releases in namespace",
         "tags": [
           "Kubernetes"
@@ -91484,6 +92569,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Install Helm chart",
         "tags": [
           "Kubernetes"
@@ -91552,6 +92653,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Upgrade Helm chart",
         "tags": [
           "Kubernetes"
@@ -91698,6 +92815,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Helm chart details",
         "tags": [
           "Kubernetes"
@@ -91776,6 +92909,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Rollback Helm release",
         "tags": [
           "Kubernetes"
@@ -91860,6 +93009,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Helm chart history",
         "tags": [
           "Kubernetes"
@@ -92015,6 +93180,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Update Helm release values",
         "tags": [
           "Kubernetes"
@@ -92212,6 +93393,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Restart Kubernetes workload",
         "tags": [
           "Kubernetes"
@@ -92323,6 +93520,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Kubernetes cluster details",
         "tags": [
           "Kubernetes"
@@ -92692,6 +93905,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Kubernetes namespaces",
         "tags": [
           "Kubernetes"
@@ -92807,6 +94036,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get pod logs",
         "tags": [
           "Kubernetes"
@@ -92907,6 +94152,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Create Kubernetes resource",
         "tags": [
           "Kubernetes"
@@ -93007,6 +94268,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Kubernetes resource",
         "tags": [
           "Kubernetes"
@@ -93115,6 +94392,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:deploy"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Update Kubernetes resource",
         "tags": [
           "Kubernetes"
@@ -93208,6 +94501,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Kubernetes resource metrics",
         "tags": [
           "Kubernetes"
@@ -93271,6 +94580,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes nodes",
         "tags": [
           "Kubernetes"
@@ -93414,6 +94739,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Kubernetes persistent volumes",
         "tags": [
           "Kubernetes"
@@ -93884,6 +95225,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "kubernetes:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Kubernetes resource quota",
         "tags": [
           "Kubernetes",
@@ -96761,6 +98118,126 @@
         ]
       }
     },
+    "/api/organizations/{organization}/oidc/platform-apps": {
+      "get": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nLists the applications a platform administrator registered for every organization, and whether this one turned each off for its members. Requires an organization administrator.",
+        "operationId": "list-org-platform-oidc-apps",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformAppResponse"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List platform-level OIDC applications",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/api/organizations/{organization}/oidc/platform-apps/{clientId}": {
+      "patch": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nTurns a platform-level application off for the organization's members, or back on. Turning it off ends their sign-ins to it, its tokens and consent, and the work it started for them. Requires an organization administrator.",
+        "operationId": "block-org-platform-oidc-app",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The application's client ID",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "The application's client ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockPlatformAppInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAppResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn a platform-level OIDC application off or on",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/api/organizations/{organization}/owner": {
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets or transfers the organization owner. Only platform admins or the current owner can perform this action.",
@@ -97498,6 +98975,71 @@
         ]
       }
     },
+    "/api/organizations/{organization}/policies/default-period-series": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the allocation period series, such as Fiscal years, that new allocations budget against by default. The create form preselects its period covering today; the API still treats an allocation created without periods as budgeting over all time.",
+        "operationId": "set-organization-default-period-series-policy",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Policy value",
+                "examples": [
+                  "shared-hpc"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/StringPolicyOutput"
+                  },
+                  "description": "Map of string policies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set organization policy: default-period-series",
+        "tags": [
+          "Policies"
+        ]
+      }
+    },
     "/api/organizations/{organization}/policies/disable-device-login": {
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets whether members can sign in to the pw CLI with a device code. Allowed when unset; true leaves only browser sign-in, which needs a browser on the same computer.",
@@ -97630,7 +99172,7 @@
     },
     "/api/organizations/{organization}/policies/enforce-mfa": {
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets whether the organization's members must complete multi-factor authentication to sign in. Only platform admins can change this.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets how strong an authentication factor the organization's members must present to sign in. Organization admins can raise the level, but only platform admins can set it below the platform's level.",
         "operationId": "set-organization-enforce-mfa-policy",
         "parameters": [
           {
@@ -97651,8 +99193,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "Whether members must complete multi-factor authentication to sign in",
-                "type": "boolean"
+                "description": "Strength of authentication the members must complete to sign in",
+                "enum": [
+                  "none",
+                  "any",
+                  "hardware",
+                  "fips"
+                ],
+                "examples": [
+                  "any"
+                ],
+                "type": "string"
               }
             }
           },
@@ -97685,75 +99236,6 @@
           }
         },
         "summary": "Set organization policy: enforce-mfa",
-        "tags": [
-          "Policies"
-        ]
-      }
-    },
-    "/api/organizations/{organization}/policies/enforce-webauthn-mfa": {
-      "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets enforce-webauthn-mfa policy for the organization.",
-        "operationId": "set-organization-enforce-webauthn-mfa-policy",
-        "parameters": [
-          {
-            "description": "The name of the organization.",
-            "in": "path",
-            "name": "organization",
-            "required": true,
-            "schema": {
-              "description": "The name of the organization.",
-              "examples": [
-                "parallelworks"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "description": "Required security key level",
-                "enum": [
-                  "hardware",
-                  "fips"
-                ],
-                "examples": [
-                  "hardware"
-                ],
-                "type": "string"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "$ref": "#/components/schemas/WebAuthnMfaPolicyOutput"
-                  },
-                  "description": "Map of policies",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set organization policy: enforce-webauthn-mfa",
         "tags": [
           "Policies"
         ]
@@ -98641,6 +100123,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get allocation spend by fiscal year",
         "tags": [
           "Allocations"
@@ -98694,6 +100192,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get allocation spend by period",
         "tags": [
           "Allocations"
@@ -98770,6 +100284,23 @@
                   "resource",
                   "resourceType"
                 ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "uniqueItems": true
+            }
+          },
+          {
+            "description": "Names of more allocations to report on together with this one. They must count in the same unit.",
+            "explode": true,
+            "in": "query",
+            "name": "otherAllocations",
+            "schema": {
+              "description": "Names of more allocations to report on together with this one. They must count in the same unit.",
+              "items": {
                 "type": "string"
               },
               "type": [
@@ -98892,6 +100423,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get an allocation's usage by day",
         "tags": [
           "Allocations"
@@ -98937,6 +100484,23 @@
             }
           },
           {
+            "description": "Names of more allocations to report on together with this one. They must count in the same unit.",
+            "explode": true,
+            "in": "query",
+            "name": "otherAllocations",
+            "schema": {
+              "description": "Names of more allocations to report on together with this one. They must count in the same unit.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "uniqueItems": true
+            }
+          },
+          {
             "description": "Include the allocations nested below this one, in the same unit.",
             "explode": false,
             "in": "query",
@@ -98969,6 +100533,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get filter options for allocation costs",
         "tags": [
           "Allocations"
@@ -99022,6 +100602,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List saved cost reports",
         "tags": [
           "Reports"
@@ -99182,6 +100778,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get a saved cost report",
         "tags": [
           "Reports"
@@ -99310,6 +100922,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List saved cost report runs",
         "tags": [
           "Reports"
@@ -99583,6 +101211,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get a saved cost report's costs by day",
         "tags": [
           "Reports"
@@ -103924,6 +105568,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get temporary credentials for AWS bucket",
         "tags": [
           "Buckets"
@@ -104133,6 +105793,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get presigned URL for Azure Files object",
         "tags": [
           "NFS",
@@ -104210,6 +105886,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get SAS token for Azure Files share",
         "tags": [
           "NFS",
@@ -104420,6 +106112,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get presigned URL for Azure bucket object",
         "tags": [
           "Buckets"
@@ -104496,6 +106204,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get SAS token for Azure bucket",
         "tags": [
           "Buckets"
@@ -104579,6 +106303,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get temporary credentials for Azure bucket",
         "tags": [
           "Buckets"
@@ -104824,6 +106564,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Cluster",
         "tags": [
           "Clusters"
@@ -105044,6 +106805,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Cluster Alerts",
         "tags": [
           "Clusters"
@@ -105119,6 +106896,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Update Cluster Alerts",
         "tags": [
           "Clusters"
@@ -105192,6 +106985,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Cluster Attachable Storages",
         "tags": [
           "Clusters"
@@ -105281,6 +107095,37 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Cluster Attached Storages",
         "tags": [
           "Clusters"
@@ -105394,6 +107239,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Attach Cluster Storage",
         "tags": [
           "Clusters"
@@ -105513,6 +107379,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Update Cluster Attached Storages",
         "tags": [
           "Clusters"
@@ -105580,6 +107467,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get cluster cost estimate",
         "tags": [
           "Clusters"
@@ -105679,6 +107587,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Cluster Definition",
         "tags": [
           "Clusters"
@@ -105818,6 +107742,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Patch Cluster Definition",
         "tags": [
           "Clusters"
@@ -105957,6 +107897,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Update Cluster Definition",
         "tags": [
           "Clusters"
@@ -106024,6 +107980,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Cluster Definition Problems",
         "tags": [
           "Clusters"
@@ -106133,6 +108105,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Validate Cluster Definition",
         "tags": [
           "Clusters"
@@ -106783,6 +108771,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Attach Cluster Disk",
         "tags": [
           "Clusters"
@@ -106856,6 +108865,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Detach Cluster Disk",
         "tags": [
           "Clusters"
@@ -106929,6 +108959,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Refresh cluster filesystems",
         "tags": [
           "Clusters"
@@ -107370,6 +109421,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get cluster nodes",
         "tags": [
           "Clusters"
@@ -107663,6 +109735,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Provision cluster",
         "tags": [
           "Clusters"
@@ -107726,6 +109814,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Resume cluster",
         "tags": [
           "Clusters"
@@ -107927,6 +110031,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get cluster running work",
         "tags": [
           "Clusters"
@@ -108576,6 +110696,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Stop cluster",
         "tags": [
           "Clusters"
@@ -108656,6 +110792,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "clusters:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Apply a configuration update to a running cluster",
         "tags": [
           "Clusters"
@@ -110425,6 +112577,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get presigned URL for Google bucket object",
         "tags": [
           "Buckets"
@@ -110508,6 +112676,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get temporary credentials for Google bucket",
         "tags": [
           "Buckets"
@@ -110574,6 +112758,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "instances:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "instances:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Instances",
         "tags": [
           "Instances"
@@ -110843,6 +113048,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "instances:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "instances:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Instance",
         "tags": [
           "Instances"
@@ -110935,6 +113161,37 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "instances:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "instances:manage"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Instance Attached Storages",
         "tags": [
           "Instances"
@@ -111051,6 +113308,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Attach Instance Storage",
         "tags": [
           "Instances"
@@ -111173,6 +113446,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Update Instance Attached Storages",
         "tags": [
           "Instances"
@@ -111610,6 +113899,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "instances:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Start Instance",
         "tags": [
           "Instances"
@@ -111673,6 +113978,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "instances:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Stop Instance",
         "tags": [
           "Instances"
@@ -113223,6 +115544,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Pre-Authenticated Request URL for Oracle bucket",
         "tags": [
           "Buckets"
@@ -114870,6 +117207,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "sessions:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Delete session",
         "tags": [
           "Sessions"
@@ -114941,6 +117294,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "sessions:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "sessions:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get session",
         "tags": [
           "Sessions"
@@ -115541,6 +117915,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "sessions:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Restart session",
         "tags": [
           "Sessions"
@@ -116405,6 +118795,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get a storage",
         "tags": [
           "Storage",
@@ -116755,6 +119166,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get storage credentials",
         "tags": [
           "Storage",
@@ -118111,6 +120538,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get presigned URL for storage object",
         "tags": [
           "Storage",
@@ -118267,6 +120710,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:data"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get storage SAS token",
         "tags": [
           "Storage",
@@ -121655,6 +124114,108 @@
         ]
       }
     },
+    "/api/platform/maintenance": {
+      "delete": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReopens the platform to everyone.",
+        "operationId": "end-platform-maintenance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End platform maintenance",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "get": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns whether the platform is locked for maintenance, the message and expected end users see, and how many people a lock turns away.",
+        "operationId": "get-platform-maintenance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get platform maintenance",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "put": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nLocks the platform for maintenance, or changes the message and expected end of the lock already on. Until maintenance ends, only platform administrators can sign in or use the platform, and everyone else's open terminals, sessions and tunnels are closed. Running clusters and workflow runs keep going.",
+        "operationId": "lock-platform-for-maintenance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockForMaintenanceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Lock the platform for maintenance",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
     "/api/platform/policies": {
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the platform policies",
@@ -122406,21 +124967,23 @@
         ]
       }
     },
-    "/api/platform/policies/enforce-webauthn-mfa": {
+    "/api/platform/policies/enforce-mfa": {
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the enforce-webauthn-mfa policy for the platform.",
-        "operationId": "set-platform-enforce-webauthn-mfa-policy",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets how strong an authentication factor every member must present to sign in. Organizations can raise the level but not lower it.",
+        "operationId": "set-platform-enforce-mfa-policy",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "description": "Required security key level",
+                "description": "Strength of authentication the members must complete to sign in",
                 "enum": [
+                  "none",
+                  "any",
                   "hardware",
                   "fips"
                 ],
                 "examples": [
-                  "hardware"
+                  "any"
                 ],
                 "type": "string"
               }
@@ -122434,7 +124997,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": {
-                    "$ref": "#/components/schemas/WebAuthnMfaPolicyOutput"
+                    "$ref": "#/components/schemas/Policy"
                   },
                   "description": "Map of policies",
                   "type": "object"
@@ -122454,7 +125017,7 @@
             "description": "Error"
           }
         },
-        "summary": "Set platform policy: enforce-webauthn-mfa",
+        "summary": "Set platform policy: enforce-mfa",
         "tags": [
           "Policies"
         ]
@@ -124291,6 +126854,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get cost report data (legacy)",
         "tags": [
           "Reports"
@@ -124507,6 +127086,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "reports:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get cost report filter options (legacy)",
         "tags": [
           "Reports"
@@ -124993,6 +127588,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "sessions:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "sessions:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get sessions",
         "tags": [
           "Sessions"
@@ -125034,6 +127650,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "sessions:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Create session",
         "tags": [
           "Sessions"
@@ -125152,7 +127784,7 @@
     },
     "/api/settings/accept-terms": {
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRecords the user's acceptance of the platform Terms \u0026 Conditions during onboarding.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRecords the user's acceptance of the current platform Terms \u0026 Conditions.",
         "operationId": "acceptTerms",
         "responses": {
           "200": {
@@ -125376,7 +128008,7 @@
     },
     "/api/settings/terms": {
       "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns the platform Terms \u0026 Conditions document shown during onboarding.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns the platform Terms \u0026 Conditions document every user must accept.",
         "operationId": "getTerms",
         "responses": {
           "200": {
@@ -125438,6 +128070,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List snapshots",
         "tags": [
           "Snapshots"
@@ -126638,6 +129291,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "storage:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "storage:manage"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List storages",
         "tags": [
           "Storage",
@@ -128116,6 +130790,84 @@
         "x-internal": true
       }
     },
+    "/api/workflow-approvals": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReads what an application's run of a workflow needs you to approve, from the approveUrl its consent_required error gave it.",
+        "operationId": "get-workflow-approval",
+        "parameters": [
+          {
+            "description": "The request in the approveUrl a consent_required error gave an application.",
+            "explode": false,
+            "in": "query",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "description": "The request in the approveUrl a consent_required error gave an application.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowApproval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get Workflow Approval",
+        "tags": [
+          "Workflow Runs"
+        ]
+      },
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nApproves the variables and permissions an application's run of a workflow needs, so the application's next run of it starts.",
+        "operationId": "approve-workflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveWorkflowInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Approve Workflow",
+        "tags": [
+          "Workflow Runs"
+        ]
+      }
+    },
     "/api/workflow-permissions": {
       "get": {
         "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns all workflow permission grants for the current user.",
@@ -128357,6 +131109,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Workflow Runs",
         "tags": [
           "Workflow Runs"
@@ -128407,6 +131180,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Create Workflow Run",
         "tags": [
           "Workflow Runs"
@@ -128486,6 +131275,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Run",
         "tags": [
           "Workflow Runs"
@@ -128575,6 +131385,22 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Cancel Workflow Run",
         "tags": [
           "Workflow Runs"
@@ -128689,6 +131515,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Run File",
         "tags": [
           "Workflow Runs"
@@ -128782,6 +131629,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Run Step Log",
         "tags": [
           "Workflow Runs"
@@ -128853,6 +131721,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Run Log",
         "tags": [
           "Workflow Runs"
@@ -128897,6 +131786,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Run Running Steps",
         "tags": [
           "Workflow Runs"
@@ -129117,6 +132027,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List Workflows",
         "tags": [
           "Workflows"
@@ -129236,6 +132167,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow",
         "tags": [
           "Workflows"
@@ -129456,6 +132408,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Icon",
         "tags": [
           "Workflows"
@@ -129622,6 +132595,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow JSON",
         "tags": [
           "Workflows"
@@ -129670,6 +132664,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow Markdown",
         "tags": [
           "Workflows"
@@ -129893,6 +132908,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "workflows:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "workflows:run"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "Get Workflow YAML",
         "tags": [
           "Workflows"

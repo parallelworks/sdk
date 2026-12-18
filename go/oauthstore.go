@@ -142,12 +142,12 @@ func probeOAuthSave(path string) error {
 }
 
 // Lock order is rotation, then file. Never hold the file lock over an HTTP request.
-func (a *OAuthAuth) withFile(ctx context.Context, fn func(*CredentialConfig, oauthLogin) error) error {
-	unlock, err := lockConfigPath(ctx, a.fileLock)
+func (a *OAuthAuth) withFile(ctx context.Context, fn func(cfg *CredentialConfig, saved oauthLogin, confirm func() error) error) error {
+	lock, err := lockCredentialsPath(ctx, a.fileLock)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.unlock()
 	cfg, err := loadOAuthConfig(a.path)
 	if err != nil {
 		return err
@@ -156,7 +156,7 @@ func (a *OAuthAuth) withFile(ctx context.Context, fn func(*CredentialConfig, oau
 	if err != nil {
 		return err
 	}
-	return fn(cfg, saved)
+	return fn(cfg, saved, lock.Confirm)
 }
 
 func (a *OAuthAuth) renew(ctx context.Context) (string, error) {
@@ -167,7 +167,7 @@ func (a *OAuthAuth) renew(ctx context.Context) (string, error) {
 	defer unlock()
 	var saved oauthLogin
 	var due bool
-	err = a.withFile(ctx, func(_ *CredentialConfig, latest oauthLogin) error {
+	err = a.withFile(ctx, func(_ *CredentialConfig, latest oauthLogin, _ func() error) error {
 		saved, due = latest, latest.due()
 		if due {
 			return probeOAuthSave(a.path)
@@ -206,7 +206,7 @@ func (a *OAuthAuth) renew(ctx context.Context) (string, error) {
 	expires := time.Now().Add(time.Duration(tokens.ExpiresIn) * time.Second)
 	saveCtx := context.WithoutCancel(ctx)
 	var stored bool
-	err = a.withFile(saveCtx, func(cfg *CredentialConfig, latest oauthLogin) error {
+	err = a.withFile(saveCtx, func(cfg *CredentialConfig, latest oauthLogin, confirm func() error) error {
 		if !latest.unchanged(saved) {
 			return ErrSignInExpired
 		}
@@ -226,7 +226,7 @@ func (a *OAuthAuth) renew(ctx context.Context) (string, error) {
 				stored = true
 			}
 		}
-		return a.saveRotation(cfg, latest, tokens, expires)
+		return a.saveRotation(cfg, latest, tokens, expires, confirm)
 	})
 	if err != nil {
 		if !stored {
@@ -245,7 +245,7 @@ func (s oauthLogin) unchanged(started oauthLogin) bool {
 	return s.session == started.session && s.id.Token == started.id.Token
 }
 
-func (a *OAuthAuth) saveRotation(cfg *CredentialConfig, latest oauthLogin, tokens oauthTokens, expires time.Time) error {
+func (a *OAuthAuth) saveRotation(cfg *CredentialConfig, latest oauthLogin, tokens oauthTokens, expires time.Time, confirm func() error) error {
 	var s oauthSession
 	var extra map[string]json.RawMessage
 	if err := unmarshalWithUnknown(latest.id.OAuth, &s, &extra); err != nil {
@@ -264,7 +264,7 @@ func (a *OAuthAuth) saveRotation(cfg *CredentialConfig, latest oauthLogin, token
 	}
 	latest.id.Token, latest.id.OAuth = tokens.AccessToken, data
 	cfg.Identities[latest.name] = latest.id
-	if err := writeCredentialFile(a.path, cfg); err != nil {
+	if err := writeCredentialFile(a.path, cfg, confirm); err != nil {
 		return err
 	}
 	if account != "" && s.KeychainAccount == "" {
@@ -281,7 +281,7 @@ func (a *OAuthAuth) SignOut(ctx context.Context, force bool) (newCurrent string,
 	}
 	defer unlock()
 	var refresh, access string
-	err = a.withFile(ctx, func(cfg *CredentialConfig, saved oauthLogin) error {
+	err = a.withFile(ctx, func(cfg *CredentialConfig, saved oauthLogin, confirm func() error) error {
 		var err error
 		newCurrent, err = cfg.DeleteContext(saved.name, force)
 		if err != nil {
@@ -292,7 +292,7 @@ func (a *OAuthAuth) SignOut(ctx context.Context, force bool) (newCurrent string,
 			return err
 		}
 		access = saved.id.Token
-		if err := writeCredentialFile(a.path, cfg); err != nil {
+		if err := writeCredentialFile(a.path, cfg, confirm); err != nil {
 			return err
 		}
 		if account := saved.session.KeychainAccount; account != "" && a.keychain.Delete(oauthClientID, account) != nil {
