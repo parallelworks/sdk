@@ -1,6 +1,6 @@
 {
   "name": "@parallelworks/client",
-  "version": "8.4.0",
+  "version": "8.5.0",
   "description": "Official TypeScript client for Parallel Works ACTIVATE API",
   "type": "module",
   "exports": {
@@ -15,7 +15,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "generate": "openapi-typescript ../openapi.json -o ./src/types/api.d.ts",
+    "generate": "openapi-typesafe ../openapi.json -o ./src/types/api.d.ts",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -43,11 +43,11 @@
     }
   },
   "devDependencies": {
-    "chokidar-cli": "^3.0.0",
-    "openapi-typescript": "^7.13.0",
-    "typescript": "^5.4.0",
-    "vitest": "^5.1.2",
     "@types/node": "^22.0.0",
+    "chokidar-cli": "^3.0.0",
+    "openapi-typesafe": "1.0.0-rc.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
     "openapi-typescript-helpers": "^0.0.15",
     "type-fest": "^5.4.1",
     "swr": "^2.3.6",

@@ -107,6 +107,14 @@ type AiModelConfig struct {
 	UsageNotSupported *bool    `json:"usageNotSupported,omitempty"`
 }
 
+type AiProviderPermissions struct {
+	// Map of group names to permissions
+	Groups map[string]map[string]bool `json:"groups"`
+	// Map of permission names to whether entire organization has that access
+	Organization map[string]bool         `json:"organization"`
+	Sharing      AiProviderSharingLimits `json:"sharing"`
+}
+
 type AiProviderUsage struct {
 	// Usage limits reported by the provider
 	Limits []AiProviderUsageLimit `json:"limits"`
@@ -660,6 +668,11 @@ type AgentAllowedDirectory struct {
 	Subtree *bool `json:"subtree,omitempty"`
 }
 
+type AgentAntigravityModel struct {
+	ID   string  `json:"id"`
+	Name *string `json:"name,omitempty"`
+}
+
 type AgentArchiveBody struct {
 	// Archive once the running turn ends instead of stopping it. A message sent, the turn stopped, or the turn ending in an error cancels the archive. Archives at once when no turn is running.
 	AfterTurn *bool `json:"afterTurn,omitempty"`
@@ -670,7 +683,20 @@ type AgentArchived struct {
 	Deferred *bool `json:"deferred,omitempty"`
 }
 
+type AgentBranchBody struct {
+	// Total displayed history length when the message was selected, including earlier pages.
+	ExpectedTotal int64 `json:"expectedTotal"`
+	// Absolute zero-based index of the message's last item in the displayed history.
+	HistoryIndex int64 `json:"historyIndex"`
+	// Revision of the whole history when the message was selected, including earlier pages.
+	HistoryRevision string `json:"historyRevision"`
+	// Stop before a user message or include an assistant reply.
+	Kind string `json:"kind"`
+}
+
 type AgentClaudeAccount struct {
+	// Local account label when it differs from the stable name used for requests.
+	DisplayName         *string    `json:"displayName,omitempty"`
 	Email               *string    `json:"email,omitempty"`
 	Error               *string    `json:"error,omitempty"`
 	ErrorCode           *string    `json:"errorCode,omitempty"`
@@ -975,10 +1001,16 @@ type AgentMcpServer struct {
 
 type AgentMachine struct {
 	AgentVersion *string `json:"agentVersion,omitempty"`
+	// Organization policy allows Antigravity models, and the machine's pw can run them. Absent when either doesn't. Whether the Antigravity CLI is installed and signed in shows in the machine's Antigravity models.
+	AntigravityAllowed *bool `json:"antigravityAllowed,omitempty"`
 	// The daemon can archive a session once its running turn ends.
 	ArchiveAfterTurn *bool `json:"archiveAfterTurn,omitempty"`
+	// The daemon can branch a session at a specific message.
+	BranchMessages *bool `json:"branchMessages,omitempty"`
 	// The daemon supports removing Claude Code accounts from the web.
 	ClaudeAccountRemove *bool `json:"claudeAccountRemove,omitempty"`
+	// The daemon supports changing Claude Code account display names from the web.
+	ClaudeAccountRename *bool `json:"claudeAccountRename,omitempty"`
 	// Organization and host policy allow the Claude Code integration.
 	ClaudeCodeAllowed bool `json:"claudeCodeAllowed"`
 	// Claude Code is installed on the daemon host and available on its PATH.
@@ -1077,6 +1109,8 @@ type AgentPermissionRule struct {
 	Scopes []string `json:"scopes,omitempty"`
 	// The ask rule on the whole tool this allow rule names, which asks before every call it would allow. Absent from a machine whose pw predates ask rules.
 	ShadowedBy *string `json:"shadowedBy,omitempty"`
+	// Why this ask or deny rule can match no call, so it protects nothing. Absent from a machine whose pw predates it.
+	Unenforceable *string `json:"unenforceable,omitempty"`
 }
 
 type AgentPermissionRules struct {
@@ -1118,6 +1152,8 @@ type AgentReviewDenial struct {
 	// What the agent tried to do.
 	Action string `json:"action"`
 	ID     string `json:"id"`
+	// A command that asked to run outside the OS sandbox, which approving it lets its retry do. Absent from a machine whose pw predates it.
+	OutsideSandbox *bool `json:"outsideSandbox,omitempty"`
 	// Why the reviewer denied it.
 	Rationale string `json:"rationale"`
 }
@@ -1133,6 +1169,8 @@ type AgentRewindResult struct {
 	Mode          string `json:"mode"`
 	// The selected turn's prompt, ready to edit and resend.
 	Prompt string `json:"prompt"`
+	// Saved timeline to switch back to.
+	UndoID *string `json:"undoId,omitempty"`
 }
 
 type AgentSandbox struct {
@@ -1287,6 +1325,8 @@ type AgentSessionDetail struct {
 	History       []HistoryItem        `json:"history"`
 	// On the tail of a transcript read with older=omit, the name of the history before historyStart, which only a rewrite of it changes. Send it as prefix, with historyStart as before, to read the page before the tail or to search the history. Absent when the machine's pw predates reading a transcript a page at a time, which then sends older whole.
 	HistoryPrefix *string `json:"historyPrefix,omitempty"`
+	// Revision of the whole displayed history, including earlier pages. Send it when branching from a message.
+	HistoryRevision *string `json:"historyRevision,omitempty"`
 	// Where history begins in the session's whole history: on the tail of a transcript, how many items come before it. Absent when history is the whole of it.
 	HistoryStart         *int64            `json:"historyStart,omitempty"`
 	ID                   string            `json:"id"`
@@ -1306,6 +1346,7 @@ type AgentSessionDetail struct {
 	PullRequests         []string          `json:"pullRequests,omitempty"`
 	Queued               []PendingMessage  `json:"queued,omitempty"`
 	RemoteControl        *bool             `json:"remoteControl,omitempty"`
+	ReplyID              *string           `json:"replyId,omitempty"`
 	Status               string            `json:"status"`
 	Steered              []PendingMessage  `json:"steered,omitempty"`
 	TurnID               *string           `json:"turnId,omitempty"`
@@ -1313,12 +1354,14 @@ type AgentSessionDetail struct {
 	UpdatedAt            time.Time         `json:"updatedAt"`
 	UsageLimitResumeAt   *time.Time        `json:"usageLimitResumeAt,omitempty"`
 	WaitingForUsageLimit *bool             `json:"waitingForUsageLimit,omitempty"`
+	WithdrawnNoteIds     []string          `json:"withdrawnNoteIds,omitempty"`
 	Workspace            string            `json:"workspace"`
 	WorkspaceUntrusted   *bool             `json:"workspaceUntrusted,omitempty"`
 	Worktree             *string           `json:"worktree,omitempty"`
 }
 
 type AgentSessionForked struct {
+	DraftImages []BranchImage `json:"draftImages,omitempty"`
 	// Session id of the copy.
 	ID        string `json:"id"`
 	MachineID string `json:"machineId"`
@@ -1445,6 +1488,7 @@ type AgentStreamEvent struct {
 	Args          *string          `json:"args,omitempty"`
 	At            *time.Time       `json:"at,omitempty"`
 	Background    *bool            `json:"background,omitempty"`
+	Before        *string          `json:"before,omitempty"`
 	CallID        *string          `json:"callId,omitempty"`
 	Client        *string          `json:"client,omitempty"`
 	Color         *string          `json:"color,omitempty"`
@@ -1457,12 +1501,14 @@ type AgentStreamEvent struct {
 	IsError       *bool            `json:"isError,omitempty"`
 	Iters         *int64           `json:"iters,omitempty"`
 	Mcp           *McpStatus       `json:"mcp,omitempty"`
+	MessageID     *string          `json:"messageId,omitempty"`
 	Name          *string          `json:"name,omitempty"`
 	NewID         *string          `json:"newId,omitempty"`
 	NoteID        *string          `json:"noteId,omitempty"`
 	Notice        *string          `json:"notice,omitempty"`
 	Pastes        []PasteView      `json:"pastes,omitempty"`
 	Recorded      *bool            `json:"recorded,omitempty"`
+	ReplyID       *string          `json:"replyId,omitempty"`
 	Result        *string          `json:"result,omitempty"`
 	ResumeAt      *time.Time       `json:"resumeAt,omitempty"`
 	Scheduled     *ScheduledRun    `json:"scheduled,omitempty"`
@@ -1492,6 +1538,10 @@ type AgentWorkspaceDiff struct {
 	// Each turn's changes, newest first.
 	Turns       []AgentDiffTurn  `json:"turns"`
 	Uncommitted *AgentDiffSource `json:"uncommitted,omitempty"`
+}
+
+type AgentWorkspaceFile struct {
+	Content string `json:"content"`
 }
 
 type AgentWorktreeLeft struct {
@@ -1578,6 +1628,13 @@ type AiProviderResponse struct {
 	ToolCallingMode *string `json:"toolCallingMode,omitempty"`
 	// The username of the user that owns this resource
 	User string `json:"user"`
+}
+
+type AiProviderSharingLimits struct {
+	// Under own-groups, the groups the provider's owner belongs to, the only ones it can be shared with; null otherwise
+	Groups []string `json:"groups"`
+	// Who the ai-provider-sharing policy lets the provider be shared with: organization allows the organization and any group, groups any group, own-groups only the groups in groups, none nobody
+	Policy string `json:"policy"`
 }
 
 type AiProvidersResponse struct {
@@ -1842,15 +1899,6 @@ type Annotation struct {
 	Type      string  `json:"type"`
 }
 
-type App struct {
-	IconURL string `json:"iconUrl"`
-	// Stable identifier of the app
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// Where the app opens: a path on the platform, or an http(s) URL for an app on another domain
-	URL string `json:"url"`
-}
-
 type AppBody struct {
 	// Groups whose members may use the application. Empty means everyone in the organization.
 	AllowedGroups []string `json:"allowedGroups,omitempty"`
@@ -1999,6 +2047,7 @@ type ApprovalRequest struct {
 	PlanPath   *string           `json:"planPath,omitempty"`
 	Questions  []AskQuestion     `json:"questions,omitempty"`
 	Reason     *string           `json:"reason,omitempty"`
+	ReplyID    *string           `json:"replyId,omitempty"`
 	SubagentID *string           `json:"subagentId,omitempty"`
 	Tool       *string           `json:"tool,omitempty"`
 }
@@ -2006,10 +2055,6 @@ type ApprovalRequest struct {
 type ApproveWorkflowInputBody struct {
 	// The request in the approveUrl a consent_required error gave an application.
 	Request string `json:"request"`
-}
-
-type AppsOutputBody struct {
-	Apps []App `json:"apps"`
 }
 
 type ArchiveChange struct {
@@ -3086,6 +3131,14 @@ type BootstrapScript struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+type BranchImage struct {
+	Mime        string `json:"mime"`
+	Path        string `json:"path"`
+	Placeholder string `json:"placeholder"`
+	Preview     string `json:"preview"`
+	PreviewMime string `json:"previewMime"`
+}
+
 type BreakdownItem struct {
 	Cost         float64 `json:"cost"`
 	InputTokens  int64   `json:"inputTokens"`
@@ -3603,6 +3656,10 @@ type Choice struct {
 	// Choice index
 	Index   int64        `json:"index"`
 	Message *ChatMessage `json:"message,omitempty"`
+}
+
+type ClaudeAccountRenameRequest struct {
+	DisplayName string `json:"displayName"`
 }
 
 type ClaudeLogin struct {
@@ -4618,6 +4675,14 @@ type ConsentVariable struct {
 	Name    string  `json:"name"`
 	// The variables the workflow requests whose values read this secret variable, when the workflow asks for it only through them.
 	ReadBy []string `json:"readBy,omitempty"`
+}
+
+type ContextUsage struct {
+	CompactAt       int64 `json:"compactAt"`
+	Limit           int64 `json:"limit"`
+	LimitEstimated  *bool `json:"limitEstimated,omitempty"`
+	Tokens          int64 `json:"tokens"`
+	TokensEstimated *bool `json:"tokensEstimated,omitempty"`
 }
 
 type ConversationResponse struct {
@@ -7187,7 +7252,7 @@ type ForkMarketplaceItemBody struct {
 	Ephemeral *bool `json:"ephemeral,omitempty"`
 	// Name for the forked resource.
 	NewName string `json:"newName"`
-	// Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization.
+	// Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization. An existing cluster's desktop settings are left out when you name someone else, unless you are a platform administrator.
 	Owner *string `json:"owner,omitempty"`
 	// Version of the marketplace item to fork.
 	Version string `json:"version"`
@@ -8107,9 +8172,9 @@ type HavenAuditStatus struct {
 }
 
 type HavenBlocker struct {
-	// The items, services, cloud accounts, keys or agents the reason covers.
+	// The items, services, cloud accounts, or agents the reason covers.
 	Count *int64 `json:"count,omitempty"`
-	// The preflight check that failed, the services, as service@host, the reason names, the cloud accounts not in haven-only, the legacy cloud keys, or the cluster agents, as user/cluster, that still get bucket credentials from Vault.
+	// The preflight check that failed, the services, as service@host, the reason names, the cloud accounts not in haven-only, or the cluster agents, as user/cluster, that still get bucket credentials from Vault.
 	Detail *string `json:"detail,omitempty"`
 	Reason string  `json:"reason"`
 }
@@ -9624,8 +9689,10 @@ type HistoryItem struct {
 	FromMain   *bool          `json:"fromMain,omitempty"`
 	Images     []ImageContent `json:"images,omitempty"`
 	Kind       string         `json:"kind"`
+	MessageID  *string        `json:"messageId,omitempty"`
 	Pastes     []PasteView    `json:"pastes,omitempty"`
 	PlanBody   *string        `json:"planBody,omitempty"`
+	ReplyID    *string        `json:"replyId,omitempty"`
 	Scheduled  *ScheduledRun  `json:"scheduled,omitempty"`
 	StartLine  *int64         `json:"startLine,omitempty"`
 	Text       *string        `json:"text,omitempty"`
@@ -11539,6 +11606,8 @@ type MonitoredDeploymentSummary struct {
 }
 
 type MountInfoResponse struct {
+	// Whether the mount was added by anyone but the workspace's owner signed in as themselves, such as a manager, an administrator signed in as them or one of their workflow runs.
+	AddedByOther bool `json:"addedByOther"`
 	// Cloud provider hosting the resource, such as aws, google, azure, openstack, or oracle. Empty for existing clusters.
 	Csp string `json:"csp"`
 	// Whether the cluster or instance the mount points to has been deleted.
@@ -12102,7 +12171,7 @@ type Oidc struct {
 	UIDClaim *string `json:"uidClaim,omitempty"`
 	// userinfo endpoint of the OIDC authentication method
 	UserinfoEndpoint *string `json:"userinfoEndpoint,omitempty"`
-	// Userinfo claim used for the platform username of new users, defaults to "username"; falls back to the local part of the email when the claim is missing
+	// Userinfo claim used for the platform username of new users, defaults to "username"; falls back to the local part of the email when the claim is missing, unless the provider says the email is unverified
 	UsernameClaim *string `json:"usernameClaim,omitempty"`
 }
 
@@ -12527,6 +12596,8 @@ type OrgCodeSettings struct {
 	Announcements []string `json:"announcements,omitempty"`
 	// Whether piko installs the platform's newer pw on members' computers by itself. Replaces each member's own autoUpdate setting, on every operating system. piko never updates pw on a computer that runs a pw agent.
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
+	// Disable Antigravity models and execution, even when the Antigravity CLI is installed and signed in on the agent host. Members cannot override an organization restriction.
+	DisableAntigravity *bool `json:"disableAntigravity,omitempty"`
 	// Disable Claude Code accounts, subscription models, and execution, even when Claude Code is installed on the agent host. Members cannot override an organization restriction.
 	DisableClaudeCode *bool `json:"disableClaudeCode,omitempty"`
 	// Add piko's Co-Authored-By trailer to the commits it makes and its attribution line to the pull requests it opens. Replaces each member's own includeCoAuthoredBy setting.
@@ -13341,6 +13412,10 @@ type PlatformSettingsAdmin struct {
 	AppName *string `json:"appName,omitempty"`
 	// Lifetime in minutes of bucket mount credentials (AWS STS tokens, Azure SAS tokens and service principals). Default 720 (12 hours).
 	BucketTokenTTLMinutes int64 `json:"bucketTokenTtlMinutes"`
+	// When ACTIVATE signs in to existing clusters by itself: off (the default) never does; jobs starts the agent of an enrolled cluster that uses the workspace SSH key when a job is waiting for it, even while its owner's workspace is stopped. Host keys are always enforced.
+	ClusterConnector string `json:"clusterConnector"`
+	// Whether this platform has a cluster connector deployed. Without one, clusterConnector can only be off.
+	ClusterConnectorAvailable bool `json:"clusterConnectorAvailable"`
 	// Indicates if k8s PVC should be created for workspaces.
 	Createk8sPvc *bool `json:"createk8sPVC,omitempty"`
 	// Indicates if user files should be deleted when their account is deleted.
@@ -13500,7 +13575,7 @@ type PlatformWorkspaceDefaultsPatchBody struct {
 	MemoryRequest *float64 `json:"memoryRequest,omitempty"`
 	// Host for user workspaces. Only a platform admin can set a new value. Send null to clear.
 	UserHost *string `json:"userHost,omitempty"`
-	// Container image for user workspaces. Send null to clear.
+	// Container image for user workspaces. For an organization, only a platform admin can set a new value. Send null to clear.
 	WorkspaceImage *string `json:"workspaceImage,omitempty"`
 	// Workspace type for new users. Send null to clear.
 	WorkspaceType *string `json:"workspaceType,omitempty"`
@@ -13619,7 +13694,7 @@ type PostSessionBody struct {
 	Slug *string `json:"slug,omitempty"`
 	// For endpoint sessions, strip the session URL prefix before forwarding to the local app (for apps that serve at root and can't set a base path).
 	StripPath *bool `json:"stripPath,omitempty"`
-	// Serve this session at this subdomain: a label ("my-app") or the full host under the platform sessions domain ("my-app.<sessions domain>"). For endpoint sessions, omit for an auto-assigned random subdomain; send null or "" for the path-based URL. For tunnel sessions, an explicit value overrides useCustomDomain. Requires platform subdomain support.
+	// Serve this session at this subdomain: a label ("my-app") or the full host under the platform sessions domain ("my-app.<sessions domain>"). Omit for an auto-assigned random subdomain. Tunnel, endpoint and VS Code sessions always get one when the platform has a sessions domain, so sending null or "" for the path-based URL is deprecated and only honored on platforms without one. OpenAI tunnel sessions get a subdomain only when this is set or useCustomDomain is true. An explicit value requires platform subdomain support and overrides useCustomDomain.
 	Subdomain *string `json:"subdomain,omitempty"`
 	// Target resource ID.
 	TargetID   *string               `json:"targetId,omitempty"`
@@ -13628,7 +13703,7 @@ type PostSessionBody struct {
 	Type string `json:"type"`
 	// Session URL.
 	URL *string `json:"url,omitempty"`
-	// Whether to use custom domain.
+	// Deprecated: tunnel sessions get their own subdomain whenever the platform has a sessions domain. Set to true to keep the legacy <username>-<session name> host.
 	UseCustomDomain *bool `json:"useCustomDomain,omitempty"`
 	// Whether TLS is used.
 	UseTLS *bool `json:"useTLS,omitempty"`
@@ -14716,7 +14791,7 @@ type PublishRemoteWorkflowRequest struct {
 type PutBootstrapScriptInputBody struct {
 	// The script to run. Replaces the organization's existing script of this type.
 	Script string `json:"script"`
-	// The type of the bootstrap script. cloudclusters runs on every cloud cluster before user bootstrap and health check scripts. userworkspaces runs as root in every user workspace at startup, before the home directory is prepared, with the username as the first argument; a non-zero exit stops the workspace from starting. Every user can read it from inside their workspace, so it must not contain secrets.
+	// The type of the bootstrap script. cloudclusters runs on every cloud cluster before user bootstrap and health check scripts. userworkspaces runs as root in every user workspace at startup, before the home directory is prepared, with the username as the first argument; a non-zero exit stops the workspace from starting. Only a platform admin can set it. Every user can read it from inside their workspace, so it must not contain secrets.
 	Type *string `json:"type,omitempty"`
 }
 
@@ -14814,7 +14889,7 @@ type PutSessionBody struct {
 	Slug *string `json:"slug,omitempty"`
 	// Strip the session URL prefix before forwarding to the local app (for apps that serve at root and can't set a base path).
 	StripPath *bool `json:"stripPath,omitempty"`
-	// Serve this endpoint at this subdomain: a label ("my-app") or the full host under the platform sessions domain ("my-app.<sessions domain>"). Omit to keep/assign a random subdomain; send null or "" to clear it. Requires platform subdomain support.
+	// Serve this endpoint at this subdomain: a label ("my-app") or the full host under the platform sessions domain ("my-app.<sessions domain>"). Omit to keep or assign a random subdomain. Send null or "" to keep an existing endpoint's current URL when re-running it; it clears the subdomain only on platforms without a sessions domain, and a new endpoint still gets one where a sessions domain exists. An explicit value requires platform subdomain support.
 	Subdomain *string `json:"subdomain,omitempty"`
 	// Session type. Only "endpoint" is supported.
 	Type string `json:"type"`
@@ -15215,6 +15290,7 @@ type RemotePolicy struct {
 	Managed           *bool  `json:"managed,omitempty"`
 	MaxPermissionMode string `json:"maxPermissionMode"`
 	NewSessions       bool   `json:"newSessions"`
+	Shell             bool   `json:"shell"`
 	Start             bool   `json:"start"`
 }
 
@@ -15825,6 +15901,7 @@ type RewindCheckpoint struct {
 	ID         string    `json:"id"`
 	Prompt     string    `json:"prompt"`
 	Summarized *bool     `json:"summarized,omitempty"`
+	Timeline   *bool     `json:"timeline,omitempty"`
 }
 
 type RoleBindingEntry struct {
@@ -16335,6 +16412,8 @@ type Session struct {
 	AllowConnect *bool `json:"allowConnect,omitempty"`
 	// Session creation time.
 	CreatedAt *time.Time `json:"createdAt,omitempty"`
+	// Whether the session's own host is on a different site from the platform, so browsers that block third-party cookies can't embed it.
+	CrossSiteEmbed *bool `json:"crossSiteEmbed,omitempty"`
 	// Human-readable session description.
 	Description *string `json:"description,omitempty"`
 	// Directory to open in VS Code.
@@ -16349,6 +16428,8 @@ type Session struct {
 	ExternalHref *string `json:"externalHref,omitempty"`
 	// Whether the requesting user has this session favorited. Sessions are favorited by default; unfavoriting hides the session from the dashboard sessions widget.
 	Favorite bool `json:"favorite"`
+	// Iframe sandbox tokens for embedding the session's app as the requesting user. Other users, and admins impersonating the owner, get no allow-same-origin on a session served from the platform's own address.
+	FrameSandbox string `json:"frameSandbox"`
 	// Whether the session has an API key configured.
 	HasAPIKey *bool `json:"hasApiKey,omitempty"`
 	// Whether the tunnel's remote destination is reachable.
@@ -16385,7 +16466,9 @@ type Session struct {
 	// Port on compute resource.
 	RemotePort *int64             `json:"remotePort,omitempty"`
 	Scheduling *SessionScheduling `json:"scheduling,omitempty"`
-	Shared     *TunnelShared      `json:"shared,omitempty"`
+	// Whether the session can be shared with groups, the organization, or the public. Sessions served from the platform's own address can't be shared until they have their own subdomain.
+	Shareable *bool         `json:"shareable,omitempty"`
+	Shared    *TunnelShared `json:"shared,omitempty"`
 	// Session slug for URL path.
 	Slug     *string          `json:"slug,omitempty"`
 	Software *SessionSoftware `json:"software,omitempty"`
@@ -16416,7 +16499,7 @@ type Session struct {
 	Type *string `json:"type"`
 	// Session URL.
 	URL *string `json:"url,omitempty"`
-	// Whether to use custom domain.
+	// Deprecated: tunnel sessions get their own subdomain whenever the platform has a sessions domain. Set to true to keep the legacy <username>-<session name> host.
 	UseCustomDomain *bool `json:"useCustomDomain,omitempty"`
 	// Whether TLS is used.
 	UseTLS *bool `json:"useTLS,omitempty"`
@@ -16505,6 +16588,7 @@ type SessionState struct {
 	BackgroundMonitors   *int64                   `json:"backgroundMonitors,omitempty"`
 	BackgroundShells     *int64                   `json:"backgroundShells,omitempty"`
 	ClaudeAccount        *string                  `json:"claudeAccount,omitempty"`
+	Context              *ContextUsage            `json:"context,omitempty"`
 	EffectiveAllocation  *string                  `json:"effectiveAllocation,omitempty"`
 	EffectiveEffort      *string                  `json:"effectiveEffort,omitempty"`
 	Effort               *string                  `json:"effort,omitempty"`
@@ -17142,6 +17226,7 @@ type SubagentDetail struct {
 	StartedAt        *time.Time        `json:"startedAt,omitempty"`
 	Status           string            `json:"status"`
 	Usage            *SubagentUsage    `json:"usage,omitempty"`
+	WithdrawnNoteIds []string          `json:"withdrawnNoteIds,omitempty"`
 }
 
 type SubagentUsage struct {
@@ -17625,6 +17710,8 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	AppName *string `json:"appName,omitempty"`
 	// Lifetime in minutes of bucket mount credentials (AWS STS tokens, Azure SAS tokens and service principals). Minimum 15 (Vault's STS floor); maximum 720, since an Azure SAS must expire before its cached signing key does.
 	BucketTokenTTLMinutes *int64 `json:"bucketTokenTtlMinutes,omitempty"`
+	// When ACTIVATE signs in to existing clusters by itself: off or jobs. jobs needs a cluster connector to be deployed.
+	ClusterConnector *string `json:"clusterConnector,omitempty"`
 	// Whether to create a PVC for k8s workspaces.
 	Createk8sPvc *bool `json:"createk8sPVC,omitempty"`
 	// Whether to delete user files on account deletion.
@@ -18431,7 +18518,7 @@ type UserWorkspacePatchBody struct {
 	MemoryLimit *float64 `json:"memoryLimit,omitempty"`
 	// User memory request override (GB). Send null to revert to inherited.
 	MemoryRequest *float64 `json:"memoryRequest,omitempty"`
-	// User workspace image override. Send null to revert to inherited.
+	// User workspace image override. Only a platform admin can set a new value. Send null to revert to inherited.
 	UserWorkspaceImage *string `json:"userWorkspaceImage,omitempty"`
 	// User workspace type override. Send null to revert to inherited.
 	UserWorkspaceType *string `json:"userWorkspaceType,omitempty"`
@@ -18886,7 +18973,7 @@ type WorkspaceDefaultsPatchBody struct {
 	MemoryRequest *float64 `json:"memoryRequest,omitempty"`
 	// Host for user workspaces. Only a platform admin can set a new value. Send null to clear.
 	UserHost *string `json:"userHost,omitempty"`
-	// Container image for user workspaces. Send null to clear.
+	// Container image for user workspaces. For an organization, only a platform admin can set a new value. Send null to clear.
 	WorkspaceImage *string `json:"workspaceImage,omitempty"`
 }
 

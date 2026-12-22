@@ -4817,6 +4817,40 @@ func (c *Client) ValidateNewCluster(ctx context.Context, body ClusterCreate) (*N
 	return &result, nil
 }
 
+// GetAgentMachineAntigravityModelsParams contains the parameters for the GetAgentMachineAntigravityModels operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetAgentMachineAntigravityModelsParams struct {
+	// Ask the Antigravity CLI again rather than return the list the machine keeps.
+	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// GetAgentMachineAntigravityModels - List Antigravity models on a machine
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// List Antigravity models on a machine. Uses the machine's existing Antigravity CLI login, so the models are those of the Google AI plan signed in there. A machine without the Antigravity CLI, or whose pw predates Antigravity sessions, lists none. Refused when the organization turns Antigravity off. The daemon enforces its remote start policy.
+func (c *Client) GetAgentMachineAntigravityModels(ctx context.Context, machine string, opts ...GetAgentMachineAntigravityModelsParams) (*[]AgentAntigravityModel, error) {
+
+	path := "/api/code/machines/{machine}/antigravity/models"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	var params GetAgentMachineAntigravityModelsParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "refresh", "form", false, params.Refresh)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result []AgentAntigravityModel
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetAgentMachineClaudeAccountsParams contains the parameters for the GetAgentMachineClaudeAccounts operation.
 // Required parameters are value fields; optional parameters are pointers.
 type GetAgentMachineClaudeAccountsParams struct {
@@ -4893,6 +4927,23 @@ func (c *Client) MoveAgentMachineClaudeAccountSessions(ctx context.Context, mach
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
+}
+
+// RenameAgentMachineClaudeAccount - Rename a Claude Code account on a machine
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Rename a Claude Code account on a machine. Changes the account's display name without changing its login or the sessions that use it. The daemon enforces its remote start policy.
+func (c *Client) RenameAgentMachineClaudeAccount(ctx context.Context, machine string, name string, body ClaudeAccountRenameRequest) error {
+
+	path := "/api/code/machines/{machine}/claude-code/accounts/{name}/rename"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "name", "simple", false, name)
+
+	if err := c.do(ctx, "POST", path, body, "application/json", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
 }
 
 // StartAgentClaudeLogin - Start Claude Code sign-in
@@ -5312,16 +5363,51 @@ func (c *Client) BackgroundAgentSessionCommands(ctx context.Context, machine str
 	return nil
 }
 
+// BranchAgentSession - Branch a piko session at a message
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Copies the conversation up to a selected message into a new session on the same machine, without changing files or the original session. A user message is excluded and an assistant reply is included. Refused while the session is busy or when its history no longer matches.
+func (c *Client) BranchAgentSession(ctx context.Context, machine string, id string, body AgentBranchBody) (*AgentSessionForked, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/branch"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+
+	var result AgentSessionForked
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// ListAgentSessionCheckpointsParams contains the parameters for the ListAgentSessionCheckpoints operation.
+// Required parameters are value fields; optional parameters are pointers.
+type ListAgentSessionCheckpointsParams struct {
+	// Include saved timelines as well as prompt checkpoints.
+	Timelines *bool `json:"timelines,omitempty"`
+}
+
 // ListAgentSessionCheckpoints - List a piko session's rewind checkpoints
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
 // Lists the checkpoints available for /rewind, newest first. A summarized turn can only restore code. Opens the session first when the machine isn't running it.
-func (c *Client) ListAgentSessionCheckpoints(ctx context.Context, machine string, id string) (*[]RewindCheckpoint, error) {
+func (c *Client) ListAgentSessionCheckpoints(ctx context.Context, machine string, id string, opts ...ListAgentSessionCheckpointsParams) (*[]RewindCheckpoint, error) {
 
 	path := "/api/code/machines/{machine}/sessions/{id}/checkpoints"
 	path = pathReplace(path, "machine", "simple", false, machine)
 	path = pathReplace(path, "id", "simple", false, id)
+	var params ListAgentSessionCheckpointsParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "timelines", "form", false, params.Timelines)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
 
 	var result []RewindCheckpoint
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
@@ -5499,16 +5585,33 @@ func (c *Client) WithdrawAgentSessionDirection(ctx context.Context, machine stri
 	return &result, nil
 }
 
+// ForkAgentSessionParams contains the parameters for the ForkAgentSession operation.
+// Required parameters are value fields; optional parameters are pointers.
+type ForkAgentSessionParams struct {
+	// Refuse the copy if a turn has started since the session was last read.
+	RequireIdle *bool `json:"requireIdle,omitempty"`
+}
+
 // ForkAgentSession - Copy a piko session
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
 // Copies the session and its subagent transcripts into a new one on the same machine, leaving the original untouched. While a turn runs, the copy ends with the reply before it, and a machine whose pw predates forkMidTurn refuses it. Refused while another host holds the session live.
-func (c *Client) ForkAgentSession(ctx context.Context, machine string, id string) (*AgentSessionForked, error) {
+func (c *Client) ForkAgentSession(ctx context.Context, machine string, id string, opts ...ForkAgentSessionParams) (*AgentSessionForked, error) {
 
 	path := "/api/code/machines/{machine}/sessions/{id}/fork"
 	path = pathReplace(path, "machine", "simple", false, machine)
 	path = pathReplace(path, "id", "simple", false, id)
+	var params ForkAgentSessionParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "requireIdle", "form", false, params.RequireIdle)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
 
 	var result AgentSessionForked
 	if err := c.do(ctx, "POST", path, nil, "", &result, "application/json", true); err != nil {
@@ -6437,6 +6540,37 @@ func (c *Client) GetAgentSessionTranscript(ctx context.Context, machine string, 
 
 	var result AgentTranscript
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true, headers); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// GetAgentSessionWorkspaceFileParams contains the parameters for the GetAgentSessionWorkspaceFile operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetAgentSessionWorkspaceFileParams struct {
+	// Path in the session's workspace.
+	Path string `json:"path"`
+}
+
+// GetAgentSessionWorkspaceFile - Preview a file in a piko session's workspace
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Returns the contents of a UTF-8 text file up to 256 KiB in a live session's workspace. The machine's daemon decides which files may be read.
+func (c *Client) GetAgentSessionWorkspaceFile(ctx context.Context, machine string, id string, params GetAgentSessionWorkspaceFileParams) (*AgentWorkspaceFile, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/workspace-file"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "path", "form", false, params.Path)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result AgentWorkspaceFile
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
 	return &result, nil
@@ -11214,7 +11348,7 @@ func (c *Client) GetOrganizationBootstrapScripts(ctx context.Context, organizati
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Sets the organization's bootstrap script of the given type, replacing any existing script of that type. Cloud cluster bootstrap scripts run on every cloud cluster before any user bootstrap or health check scripts. User workspace bootstrap scripts run as root in every user workspace in the organization at startup, before the home directory is prepared, receive the username as the first argument, and stop the workspace from starting when they exit non-zero. Every user can read the workspace script from inside their workspace, so it must not contain secrets.
+// Sets the organization's bootstrap script of the given type, replacing any existing script of that type. Cloud cluster bootstrap scripts run on every cloud cluster before any user bootstrap or health check scripts. User workspace bootstrap scripts run as root in every user workspace in the organization at startup, before the home directory is prepared, receive the username as the first argument, and stop the workspace from starting when they exit non-zero. Only a platform admin can set them. Every user can read the workspace script from inside their workspace, so it must not contain secrets.
 func (c *Client) PutOrganizationBootstrapScript(ctx context.Context, organization string, body PutBootstrapScriptInputBody) (*BootstrapScript, error) {
 
 	path := "/api/organizations/{organization}/bootstrap"
@@ -15011,6 +15145,23 @@ func (c *Client) GetOrganizationPolicies(ctx context.Context, organization strin
 	return &result, nil
 }
 
+// SetOrganizationAiProviderSharingPolicy - Set organization policy: ai-provider-sharing
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets who members can share the AI providers they own with: groups refuses the entire organization, own-groups also refuses groups the provider's owner is not in, and none refuses all sharing. Unset allows the organization and any group. Setting it revokes the current shares it no longer allows. Organization AI connections are not affected.
+func (c *Client) SetOrganizationAiProviderSharingPolicy(ctx context.Context, organization string, body string) (*map[string]StringPolicyOutput, error) {
+
+	path := "/api/organizations/{organization}/policies/ai-provider-sharing"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result map[string]StringPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SetOrganizationAllocationStartDatePolicy - Set organization policy: allocation-start-date
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -15240,6 +15391,23 @@ func (c *Client) SetOrganizationEventRetentionDaysPolicy(ctx context.Context, or
 func (c *Client) SetOrganizationFlexibleAllocationSystemPolicy(ctx context.Context, organization string, body bool) (*map[string]BooleanPolicyOutput, error) {
 
 	path := "/api/organizations/{organization}/policies/flexible-allocation-system"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result map[string]BooleanPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetOrganizationLockSignInMethodsPolicy - Set organization policy: lock-sign-in-methods
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets whether only platform administrators can add, change, delete or test the organization's sign-in methods, or change its disable-password-login policy. Unlocked when unset. Only a platform administrator can set or delete this policy.
+func (c *Client) SetOrganizationLockSignInMethodsPolicy(ctx context.Context, organization string, body bool) (*map[string]BooleanPolicyOutput, error) {
+
+	path := "/api/organizations/{organization}/policies/lock-sign-in-methods"
 	path = pathReplace(path, "organization", "simple", false, organization)
 
 	var result map[string]BooleanPolicyOutput
@@ -17167,15 +17335,15 @@ func (c *Client) ListAiProviderModels(ctx context.Context, organization string, 
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Get permissions for an AI provider.
-func (c *Client) GetAiproviderPermissions(ctx context.Context, organization string, user string, name string) (*SubjectPermissions, error) {
+// Get permissions for an AI provider, and who the ai-provider-sharing policy lets it be shared with.
+func (c *Client) GetAiproviderPermissions(ctx context.Context, organization string, user string, name string) (*AiProviderPermissions, error) {
 
 	path := "/api/organizations/{organization}/users/{user}/ai-providers/{name}/permissions"
 	path = pathReplace(path, "organization", "simple", false, organization)
 	path = pathReplace(path, "user", "simple", false, user)
 	path = pathReplace(path, "name", "simple", false, name)
 
-	var result SubjectPermissions
+	var result AiProviderPermissions
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
@@ -17186,7 +17354,7 @@ func (c *Client) GetAiproviderPermissions(ctx context.Context, organization stri
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Update permissions for an AI provider. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.
+// Update permissions for an AI provider. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated. Grants the ai-provider-sharing policy doesn't allow are refused; revoking always works.
 func (c *Client) UpdateAiproviderPermissions(ctx context.Context, organization string, user string, name string, body UpdateAiProviderPermissionsInputBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/ai-providers/{name}/permissions"
@@ -18935,7 +19103,7 @@ func (c *Client) ListUserExternalAuth(ctx context.Context, organization string, 
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Creates or replaces an external authentication identifier for a user. Requires the org:users role.
+// Creates or replaces an external authentication identifier for a user, and emails the user when someone else does it. Only a platform administrator can do this for another user; doing it for yourself requires the org:users role.
 func (c *Client) SetUserExternalAuth(ctx context.Context, organization string, user string, authMethod string, body SetExternalAuthInputBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/external-auth/{authMethod}"
@@ -18953,7 +19121,7 @@ func (c *Client) SetUserExternalAuth(ctx context.Context, organization string, u
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Removes an external authentication identifier from a user. Requires the org:users role.
+// Removes an external authentication identifier from a user, and emails the user when someone else does it. Only a platform administrator can do this for another user; doing it for yourself requires the org:users role.
 func (c *Client) DeleteUserExternalAuth(ctx context.Context, organization string, user string, authMethod string) error {
 
 	path := "/api/organizations/{organization}/users/{user}/external-auth/{authMethod}"
@@ -19858,11 +20026,13 @@ func (c *Client) GetParOracleBucket(ctx context.Context, organization string, us
 	return &result, nil
 }
 
-// PutOrganizationUserPassword - Reset a user's password
+// PutOrganizationUserPassword - Set a user's password
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Resets another user's password. Requires the org:admin or org:users role on the organization.
+// > This is a platform-admin only route.
+//
+// Sets another user's password, ends their login sessions and emails them that it changed. Organization administrators send a password reset link instead.
 func (c *Client) PutOrganizationUserPassword(ctx context.Context, organization string, user string, body AdminPasswordResetInputBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/password"
@@ -19870,6 +20040,23 @@ func (c *Client) PutOrganizationUserPassword(ctx context.Context, organization s
 	path = pathReplace(path, "user", "simple", false, user)
 
 	if err := c.do(ctx, "PUT", path, body, "application/json", nil, "application/json", true); err != nil {
+		return parseErrorResponse(err)
+	}
+	return nil
+}
+
+// SendOrganizationUserPasswordResetLink - Send a user a password reset link
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Emails a password reset link to the address on the user's account. The link is never returned. Requires the org:admin or org:users role on the organization, and the platform must have email and the forgot password feature set up.
+func (c *Client) SendOrganizationUserPasswordResetLink(ctx context.Context, organization string, user string) error {
+
+	path := "/api/organizations/{organization}/users/{user}/password/reset-link"
+	path = pathReplace(path, "organization", "simple", false, organization)
+	path = pathReplace(path, "user", "simple", false, user)
+
+	if err := c.do(ctx, "POST", path, nil, "", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
 	}
 	return nil
@@ -22521,6 +22708,22 @@ func (c *Client) GetPlatformPolicies(ctx context.Context) (*map[string]Policy, e
 	return &result, nil
 }
 
+// SetPlatformAiProviderSharingPolicy - Set platform policy: ai-provider-sharing
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets, for every organization, who users can share the AI providers they own with: organization allows the organization and any group, groups refuses the entire organization, own-groups also refuses groups the provider's owner is not in, and none refuses all sharing. Unset leaves it to each organization. Setting it revokes the current shares it no longer allows. Organization AI connections are not affected.
+func (c *Client) SetPlatformAiProviderSharingPolicy(ctx context.Context, body string) (*map[string]StringPolicyOutput, error) {
+
+	path := "/api/platform/policies/ai-provider-sharing"
+
+	var result map[string]StringPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SetPlatformAllocationStartDatePolicy - Set platform policy: allocation-start-date
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -22785,6 +22988,22 @@ func (c *Client) SetPlatformEventRetentionDaysPolicy(ctx context.Context, body i
 func (c *Client) SetPlatformFlexibleAllocationSystemPolicy(ctx context.Context, body bool) (*map[string]BooleanPolicyOutput, error) {
 
 	path := "/api/platform/policies/flexible-allocation-system"
+
+	var result map[string]BooleanPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// SetPlatformLockSignInMethodsPolicy - Set platform policy: lock-sign-in-methods
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets whether only platform administrators can add, change, delete or test sign-in methods, or change the disable-password-login policy, in every organization. Unlocked when unset. Setting it either way overrides the organizations' own setting.
+func (c *Client) SetPlatformLockSignInMethodsPolicy(ctx context.Context, body bool) (*map[string]BooleanPolicyOutput, error) {
+
+	path := "/api/platform/policies/lock-sign-in-methods"
 
 	var result map[string]BooleanPolicyOutput
 	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
@@ -24597,22 +24816,6 @@ func (c *Client) ScaleDownUserWorkspaces(ctx context.Context) error {
 		return parseErrorResponse(err)
 	}
 	return nil
-}
-
-// ListUserApps - List your apps
-//
-// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
-//
-// Lists the platform's apps you can open, such as ACTIVATE itself and Tandem, for the app launcher.
-func (c *Client) ListUserApps(ctx context.Context) (*AppsOutputBody, error) {
-
-	path := "/api/user/apps"
-
-	var result AppsOutputBody
-	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
-		return nil, parseErrorResponse(err)
-	}
-	return &result, nil
 }
 
 // SetUserChangelogSeen - Mark the Changelog page as seen

@@ -60,6 +60,37 @@
         ],
         "type": "object"
       },
+      "AIProviderPermissions": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "type": "object"
+            },
+            "description": "Map of group names to permissions",
+            "type": "object"
+          },
+          "organization": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Map of permission names to whether entire organization has that access",
+            "type": "object"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/AiProviderSharingLimits"
+          }
+        },
+        "required": [
+          "sharing",
+          "organization",
+          "groups"
+        ],
+        "type": "object"
+      },
       "AIProviderUsage": {
         "additionalProperties": false,
         "properties": {
@@ -1696,6 +1727,21 @@
         ],
         "type": "object"
       },
+      "AgentAntigravityModel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "AgentArchiveBody": {
         "additionalProperties": false,
         "properties": {
@@ -1716,9 +1762,50 @@
         },
         "type": "object"
       },
+      "AgentBranchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedTotal": {
+            "description": "Total displayed history length when the message was selected, including earlier pages.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "historyIndex": {
+            "description": "Absolute zero-based index of the message's last item in the displayed history.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "historyRevision": {
+            "description": "Revision of the whole history when the message was selected, including earlier pages.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "Stop before a user message or include an assistant reply.",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "historyRevision",
+          "historyIndex",
+          "kind",
+          "expectedTotal"
+        ],
+        "type": "object"
+      },
       "AgentClaudeAccount": {
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "description": "Local account label when it differs from the stable name used for requests.",
+            "type": "string"
+          },
           "email": {
             "type": "string"
           },
@@ -2680,12 +2767,24 @@
           "agentVersion": {
             "type": "string"
           },
+          "antigravityAllowed": {
+            "description": "Organization policy allows Antigravity models, and the machine's pw can run them. Absent when either doesn't. Whether the Antigravity CLI is installed and signed in shows in the machine's Antigravity models.",
+            "type": "boolean"
+          },
           "archiveAfterTurn": {
             "description": "The daemon can archive a session once its running turn ends.",
             "type": "boolean"
           },
+          "branchMessages": {
+            "description": "The daemon can branch a session at a specific message.",
+            "type": "boolean"
+          },
           "claudeAccountRemove": {
             "description": "The daemon supports removing Claude Code accounts from the web.",
+            "type": "boolean"
+          },
+          "claudeAccountRename": {
+            "description": "The daemon supports changing Claude Code account display names from the web.",
             "type": "boolean"
           },
           "claudeCodeAllowed": {
@@ -3007,6 +3106,10 @@
           "shadowedBy": {
             "description": "The ask rule on the whole tool this allow rule names, which asks before every call it would allow. Absent from a machine whose pw predates ask rules.",
             "type": "string"
+          },
+          "unenforceable": {
+            "description": "Why this ask or deny rule can match no call, so it protects nothing. Absent from a machine whose pw predates it.",
+            "type": "string"
           }
         },
         "required": [
@@ -3150,6 +3253,10 @@
           "id": {
             "type": "string"
           },
+          "outsideSandbox": {
+            "description": "A command that asked to run outside the OS sandbox, which approving it lets its retry do. Absent from a machine whose pw predates it.",
+            "type": "boolean"
+          },
           "rationale": {
             "description": "Why the reviewer denied it.",
             "type": "string"
@@ -3204,6 +3311,10 @@
           },
           "prompt": {
             "description": "The selected turn's prompt, ready to edit and resend.",
+            "type": "string"
+          },
+          "undoId": {
+            "description": "Saved timeline to switch back to.",
             "type": "string"
           }
         },
@@ -3770,6 +3881,10 @@
             "description": "On the tail of a transcript read with older=omit, the name of the history before historyStart, which only a rewrite of it changes. Send it as prefix, with historyStart as before, to read the page before the tail or to search the history. Absent when the machine's pw predates reading a transcript a page at a time, which then sends older whole.",
             "type": "string"
           },
+          "historyRevision": {
+            "description": "Revision of the whole displayed history, including earlier pages. Send it when branching from a message.",
+            "type": "string"
+          },
           "historyStart": {
             "description": "Where history begins in the session's whole history: on the tail of a transcript, how many items come before it. Absent when history is the whole of it.",
             "format": "int64",
@@ -3846,6 +3961,9 @@
           "remoteControl": {
             "type": "boolean"
           },
+          "replyId": {
+            "type": "string"
+          },
           "status": {
             "enum": [
               "idle",
@@ -3882,6 +4000,15 @@
           "waitingForUsageLimit": {
             "type": "boolean"
           },
+          "withdrawnNoteIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "workspace": {
             "type": "string"
           },
@@ -3909,6 +4036,15 @@
       "AgentSessionForked": {
         "additionalProperties": false,
         "properties": {
+          "draftImages": {
+            "items": {
+              "$ref": "#/components/schemas/BranchImage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "id": {
             "description": "Session id of the copy.",
             "type": "string"
@@ -3974,7 +4110,8 @@
               "read-only",
               "accept-edits",
               "auto",
-              "bypass-permissions"
+              "bypass-permissions",
+              "plan"
             ],
             "type": "string"
           }
@@ -4300,6 +4437,9 @@
           "background": {
             "type": "boolean"
           },
+          "before": {
+            "type": "string"
+          },
           "callId": {
             "type": "string"
           },
@@ -4343,6 +4483,9 @@
           "mcp": {
             "$ref": "#/components/schemas/MCPStatus"
           },
+          "messageId": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -4366,6 +4509,9 @@
           },
           "recorded": {
             "type": "boolean"
+          },
+          "replyId": {
+            "type": "string"
           },
           "result": {
             "type": "string"
@@ -4478,6 +4624,18 @@
         "required": [
           "session",
           "turns"
+        ],
+        "type": "object"
+      },
+      "AgentWorkspaceFile": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
         ],
         "type": "object"
       },
@@ -4755,6 +4913,36 @@
           "csp",
           "status",
           "foldHistory"
+        ],
+        "type": "object"
+      },
+      "AiProviderSharingLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "description": "Under own-groups, the groups the provider's owner belongs to, the only ones it can be shared with; null otherwise",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "policy": {
+            "description": "Who the ai-provider-sharing policy lets the provider be shared with: organization allows the organization and any group, groups any group, own-groups only the groups in groups, none nobody",
+            "enum": [
+              "organization",
+              "groups",
+              "own-groups",
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "groups"
         ],
         "type": "object"
       },
@@ -5622,36 +5810,6 @@
         ],
         "type": "object"
       },
-      "App": {
-        "additionalProperties": false,
-        "properties": {
-          "iconUrl": {
-            "type": "string"
-          },
-          "id": {
-            "description": "Stable identifier of the app",
-            "enum": [
-              "activate",
-              "tandem"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "url": {
-            "description": "Where the app opens: a path on the platform, or an http(s) URL for an app on another domain",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "url",
-          "iconUrl"
-        ],
-        "type": "object"
-      },
       "AppBody": {
         "additionalProperties": false,
         "properties": {
@@ -6232,6 +6390,9 @@
           "reason": {
             "type": "string"
           },
+          "replyId": {
+            "type": "string"
+          },
           "subagentId": {
             "type": "string"
           },
@@ -6256,21 +6417,6 @@
         },
         "required": [
           "request"
-        ],
-        "type": "object"
-      },
-      "AppsOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "apps": {
-            "items": {
-              "$ref": "#/components/schemas/App"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "apps"
         ],
         "type": "object"
       },
@@ -9938,6 +10084,41 @@
         ],
         "type": "object"
       },
+      "BranchImage": {
+        "additionalProperties": false,
+        "properties": {
+          "mime": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "preview": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "previewMime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "placeholder",
+          "path",
+          "mime",
+          "previewMime",
+          "preview"
+        ],
+        "type": "object"
+      },
       "BreakdownItem": {
         "additionalProperties": false,
         "properties": {
@@ -11301,6 +11482,19 @@
         "required": [
           "index",
           "finish_reason"
+        ],
+        "type": "object"
+      },
+      "ClaudeAccountRenameRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "pattern": "^[A-Za-z0-9_.@-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName"
         ],
         "type": "object"
       },
@@ -14390,6 +14584,35 @@
         ],
         "type": "object"
       },
+      "ContextUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "compactAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "limitEstimated": {
+            "type": "boolean"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokensEstimated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tokens",
+          "limit",
+          "compactAt"
+        ],
+        "type": "object"
+      },
       "ConversationResponse": {
         "additionalProperties": false,
         "properties": {
@@ -17403,7 +17626,8 @@
               "read-only",
               "accept-edits",
               "auto",
-              "bypass-permissions"
+              "bypass-permissions",
+              "plan"
             ],
             "type": "string"
           },
@@ -22275,7 +22499,7 @@
             "type": "string"
           },
           "owner": {
-            "description": "Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization.",
+            "description": "Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization. An existing cluster's desktop settings are left out when you name someone else, unless you are a platform administrator.",
             "type": "string"
           },
           "version": {
@@ -24905,12 +25129,12 @@
         "additionalProperties": false,
         "properties": {
           "count": {
-            "description": "The items, services, cloud accounts, keys or agents the reason covers.",
+            "description": "The items, services, cloud accounts, or agents the reason covers.",
             "format": "int64",
             "type": "integer"
           },
           "detail": {
-            "description": "The preflight check that failed, the services, as service@host, the reason names, the cloud accounts not in haven-only, the legacy cloud keys, or the cluster agents, as user/cluster, that still get bucket credentials from Vault.",
+            "description": "The preflight check that failed, the services, as service@host, the reason names, the cloud accounts not in haven-only, or the cluster agents, as user/cluster, that still get bucket credentials from Vault.",
             "type": "string"
           },
           "reason": {
@@ -24928,7 +25152,6 @@
               "migration-running",
               "services-not-retire-aware",
               "accounts-not-haven-only",
-              "legacy-keys",
               "agents-without-cluster-sync"
             ],
             "type": "string"
@@ -28424,6 +28647,9 @@
             ],
             "type": "string"
           },
+          "messageId": {
+            "type": "string"
+          },
           "pastes": {
             "items": {
               "$ref": "#/components/schemas/PasteView"
@@ -28434,6 +28660,9 @@
             ]
           },
           "planBody": {
+            "type": "string"
+          },
+          "replyId": {
             "type": "string"
           },
           "scheduled": {
@@ -34904,6 +35133,10 @@
       "MountInfoResponse": {
         "additionalProperties": false,
         "properties": {
+          "addedByOther": {
+            "description": "Whether the mount was added by anyone but the workspace's owner signed in as themselves, such as a manager, an administrator signed in as them or one of their workflow runs.",
+            "type": "boolean"
+          },
           "csp": {
             "description": "Cloud provider hosting the resource, such as aws, google, azure, openstack, or oracle. Empty for existing clusters.",
             "type": "string"
@@ -34964,7 +35197,8 @@
           "mounted",
           "error",
           "reason",
-          "deleted"
+          "deleted",
+          "addedByOther"
         ],
         "type": "object"
       },
@@ -36716,7 +36950,7 @@
             "type": "string"
           },
           "usernameClaim": {
-            "description": "Userinfo claim used for the platform username of new users, defaults to \"username\"; falls back to the local part of the email when the claim is missing",
+            "description": "Userinfo claim used for the platform username of new users, defaults to \"username\"; falls back to the local part of the email when the claim is missing, unless the provider says the email is unverified",
             "type": "string"
           }
         },
@@ -38265,6 +38499,10 @@
           },
           "autoUpdate": {
             "description": "Whether piko installs the platform's newer pw on members' computers by itself. Replaces each member's own autoUpdate setting, on every operating system. piko never updates pw on a computer that runs a pw agent.",
+            "type": "boolean"
+          },
+          "disableAntigravity": {
+            "description": "Disable Antigravity models and execution, even when the Antigravity CLI is installed and signed in on the agent host. Members cannot override an organization restriction.",
             "type": "boolean"
           },
           "disableClaudeCode": {
@@ -40781,6 +41019,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "clusterConnector": {
+            "description": "When ACTIVATE signs in to existing clusters by itself: off (the default) never does; jobs starts the agent of an enrolled cluster that uses the workspace SSH key when a job is waiting for it, even while its owner's workspace is stopped. Host keys are always enforced.",
+            "enum": [
+              "off",
+              "jobs"
+            ],
+            "type": "string"
+          },
+          "clusterConnectorAvailable": {
+            "description": "Whether this platform has a cluster connector deployed. Without one, clusterConnector can only be off.",
+            "type": "boolean"
+          },
           "createk8sPVC": {
             "description": "Indicates if k8s PVC should be created for workspaces.",
             "type": "boolean"
@@ -40972,6 +41222,8 @@
           "quicTunnelEnabled",
           "sshResumeEnabled",
           "sshHostKeyVerification",
+          "clusterConnector",
+          "clusterConnectorAvailable",
           "bucketTokenTtlMinutes",
           "gcsHmacRotationEnabled",
           "workflowRunTokensEnabled",
@@ -41278,7 +41530,7 @@
             ]
           },
           "workspaceImage": {
-            "description": "Container image for user workspaces. Send null to clear.",
+            "description": "Container image for user workspaces. For an organization, only a platform admin can set a new value. Send null to clear.",
             "type": [
               "string",
               "null"
@@ -41656,7 +41908,7 @@
             "type": "boolean"
           },
           "subdomain": {
-            "description": "Serve this session at this subdomain: a label (\"my-app\") or the full host under the platform sessions domain (\"my-app.\u003csessions domain\u003e\"). For endpoint sessions, omit for an auto-assigned random subdomain; send null or \"\" for the path-based URL. For tunnel sessions, an explicit value overrides useCustomDomain. Requires platform subdomain support.",
+            "description": "Serve this session at this subdomain: a label (\"my-app\") or the full host under the platform sessions domain (\"my-app.\u003csessions domain\u003e\"). Omit for an auto-assigned random subdomain. Tunnel, endpoint and VS Code sessions always get one when the platform has a sessions domain, so sending null or \"\" for the path-based URL is deprecated and only honored on platforms without one. OpenAI tunnel sessions get a subdomain only when this is set or useCustomDomain is true. An explicit value requires platform subdomain support and overrides useCustomDomain.",
             "maxLength": 253,
             "type": [
               "string",
@@ -41689,7 +41941,7 @@
             "type": "string"
           },
           "useCustomDomain": {
-            "description": "Whether to use custom domain.",
+            "description": "Deprecated: tunnel sessions get their own subdomain whenever the platform has a sessions domain. Set to true to keep the legacy \u003cusername\u003e-\u003csession name\u003e host.",
             "type": "boolean",
             "writeOnly": true
           },
@@ -44946,7 +45198,7 @@
           },
           "type": {
             "default": "cloudclusters",
-            "description": "The type of the bootstrap script. cloudclusters runs on every cloud cluster before user bootstrap and health check scripts. userworkspaces runs as root in every user workspace at startup, before the home directory is prepared, with the username as the first argument; a non-zero exit stops the workspace from starting. Every user can read it from inside their workspace, so it must not contain secrets.",
+            "description": "The type of the bootstrap script. cloudclusters runs on every cloud cluster before user bootstrap and health check scripts. userworkspaces runs as root in every user workspace at startup, before the home directory is prepared, with the username as the first argument; a non-zero exit stops the workspace from starting. Only a platform admin can set it. Every user can read it from inside their workspace, so it must not contain secrets.",
             "enum": [
               "cloudclusters",
               "userworkspaces"
@@ -45257,7 +45509,7 @@
             "type": "boolean"
           },
           "subdomain": {
-            "description": "Serve this endpoint at this subdomain: a label (\"my-app\") or the full host under the platform sessions domain (\"my-app.\u003csessions domain\u003e\"). Omit to keep/assign a random subdomain; send null or \"\" to clear it. Requires platform subdomain support.",
+            "description": "Serve this endpoint at this subdomain: a label (\"my-app\") or the full host under the platform sessions domain (\"my-app.\u003csessions domain\u003e\"). Omit to keep or assign a random subdomain. Send null or \"\" to keep an existing endpoint's current URL when re-running it; it clears the subdomain only on platforms without a sessions domain, and a new endpoint still gets one where a sessions domain exists. An explicit value requires platform subdomain support.",
             "maxLength": 253,
             "type": [
               "string",
@@ -46645,6 +46897,9 @@
           "newSessions": {
             "type": "boolean"
           },
+          "shell": {
+            "type": "boolean"
+          },
           "start": {
             "type": "boolean"
           }
@@ -46652,6 +46907,7 @@
         "required": [
           "newSessions",
           "start",
+          "shell",
           "maxPermissionMode"
         ],
         "type": "object"
@@ -48357,6 +48613,9 @@
             "type": "string"
           },
           "summarized": {
+            "type": "boolean"
+          },
+          "timeline": {
             "type": "boolean"
           }
         },
@@ -50126,6 +50385,11 @@
             "readOnly": true,
             "type": "string"
           },
+          "crossSiteEmbed": {
+            "description": "Whether the session's own host is on a different site from the platform, so browsers that block third-party cookies can't embed it.",
+            "readOnly": true,
+            "type": "boolean"
+          },
           "description": {
             "description": "Human-readable session description.",
             "maxLength": 255,
@@ -50160,6 +50424,11 @@
             "description": "Whether the requesting user has this session favorited. Sessions are favorited by default; unfavoriting hides the session from the dashboard sessions widget.",
             "readOnly": true,
             "type": "boolean"
+          },
+          "frameSandbox": {
+            "description": "Iframe sandbox tokens for embedding the session's app as the requesting user. Other users, and admins impersonating the owner, get no allow-same-origin on a session served from the platform's own address.",
+            "readOnly": true,
+            "type": "string"
           },
           "hasApiKey": {
             "description": "Whether the session has an API key configured.",
@@ -50274,6 +50543,11 @@
             "description": "Compute scheduling details when the session runs on a scheduled worker.",
             "readOnly": true
           },
+          "shareable": {
+            "description": "Whether the session can be shared with groups, the organization, or the public. Sessions served from the platform's own address can't be shared until they have their own subdomain.",
+            "readOnly": true,
+            "type": "boolean"
+          },
           "shared": {
             "$ref": "#/components/schemas/TunnelShared",
             "description": "Session sharing configuration.",
@@ -50369,7 +50643,7 @@
             "type": "string"
           },
           "useCustomDomain": {
-            "description": "Whether to use custom domain.",
+            "description": "Deprecated: tunnel sessions get their own subdomain whenever the platform has a sessions domain. Set to true to keep the legacy \u003cusername\u003e-\u003csession name\u003e host.",
             "type": "boolean",
             "writeOnly": true
           },
@@ -50409,7 +50683,8 @@
           "user",
           "favorite",
           "name",
-          "type"
+          "type",
+          "frameSandbox"
         ],
         "type": "object"
       },
@@ -50634,6 +50909,9 @@
           },
           "claudeAccount": {
             "type": "string"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ContextUsage"
           },
           "effectiveAllocation": {
             "type": "string"
@@ -51751,7 +52029,8 @@
               "read-only",
               "accept-edits",
               "auto",
-              "bypass-permissions"
+              "bypass-permissions",
+              "plan"
             ],
             "type": "string"
           },
@@ -52695,6 +52974,15 @@
           },
           "usage": {
             "$ref": "#/components/schemas/SubagentUsage"
+          },
+          "withdrawnNoteIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -53810,6 +54098,14 @@
             "maximum": 720,
             "minimum": 15,
             "type": "integer"
+          },
+          "clusterConnector": {
+            "description": "When ACTIVATE signs in to existing clusters by itself: off or jobs. jobs needs a cluster connector to be deployed.",
+            "enum": [
+              "off",
+              "jobs"
+            ],
+            "type": "string"
           },
           "createk8sPVC": {
             "description": "Whether to create a PVC for k8s workspaces.",
@@ -56277,7 +56573,7 @@
             ]
           },
           "userWorkspaceImage": {
-            "description": "User workspace image override. Send null to revert to inherited.",
+            "description": "User workspace image override. Only a platform admin can set a new value. Send null to revert to inherited.",
             "type": [
               "string",
               "null"
@@ -57638,7 +57934,7 @@
             ]
           },
           "workspaceImage": {
-            "description": "Container image for user workspaces. Send null to clear.",
+            "description": "Container image for user workspaces. For an organization, only a platform admin can set a new value. Send null to clear.",
             "type": [
               "string",
               "null"
@@ -68691,6 +68987,65 @@
         ]
       }
     },
+    "/api/code/machines/{machine}/antigravity/models": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nList Antigravity models on a machine. Uses the machine's existing Antigravity CLI login, so the models are those of the Google AI plan signed in there. A machine without the Antigravity CLI, or whose pw predates Antigravity sessions, lists none. Refused when the organization turns Antigravity off. The daemon enforces its remote start policy.",
+        "operationId": "get-agent-machine-antigravity-models",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ask the Antigravity CLI again rather than return the list the machine keeps.",
+            "explode": false,
+            "in": "query",
+            "name": "refresh",
+            "schema": {
+              "description": "Ask the Antigravity CLI again rather than return the list the machine keeps.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentAntigravityModel"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List Antigravity models on a machine",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
     "/api/code/machines/{machine}/claude-code/accounts": {
       "get": {
         "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nList Claude Code accounts on a machine. Uses the machine's existing Claude Code login. The daemon enforces its remote start or session control policy.",
@@ -68875,6 +69230,61 @@
           }
         },
         "summary": "Move a Claude Code account's sessions to another account",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/machines/{machine}/claude-code/accounts/{name}/rename": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRename a Claude Code account on a machine. Changes the account's display name without changing its login or the sessions that use it. The daemon enforces its remote start policy.",
+        "operationId": "rename-agent-machine-claude-account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.@-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeAccountRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename a Claude Code account on a machine",
         "tags": [
           "Agents"
         ],
@@ -69939,6 +70349,71 @@
         "x-internal": true
       }
     },
+    "/api/code/machines/{machine}/sessions/{id}/branch": {
+      "post": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nCopies the conversation up to a selected message into a new session on the same machine, without changing files or the original session. A user message is excluded and an assistant reply is included. Refused while the session is busy or when its history no longer matches.",
+        "operationId": "branch-agent-session",
+        "parameters": [
+          {
+            "description": "Machine id from the machines list.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "Machine id from the machines list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id as the daemon reports it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Session id as the daemon reports it.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentBranchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSessionForked"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Branch a piko session at a message",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
     "/api/code/machines/{machine}/sessions/{id}/checkpoints": {
       "get": {
         "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nLists the checkpoints available for /rewind, newest first. A summarized turn can only restore code. Opens the session first when the machine isn't running it.",
@@ -69962,6 +70437,16 @@
             "schema": {
               "description": "Session id as the daemon reports it.",
               "type": "string"
+            }
+          },
+          {
+            "description": "Include saved timelines as well as prompt checkpoints.",
+            "explode": false,
+            "in": "query",
+            "name": "timelines",
+            "schema": {
+              "description": "Include saved timelines as well as prompt checkpoints.",
+              "type": "boolean"
             }
           }
         ],
@@ -70529,6 +71014,16 @@
             "schema": {
               "description": "Session id as the daemon reports it.",
               "type": "string"
+            }
+          },
+          {
+            "description": "Refuse the copy if a turn has started since the session was last read.",
+            "explode": false,
+            "in": "query",
+            "name": "requireIdle",
+            "schema": {
+              "description": "Refuse the copy if a turn has started since the session was last read.",
+              "type": "boolean"
             }
           }
         ],
@@ -73485,6 +73980,123 @@
           }
         },
         "summary": "Get a piko session transcript, its end first",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/machines/{machine}/sessions/{id}/workspace-file": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns the contents of a UTF-8 text file up to 256 KiB in a live session's workspace. The machine's daemon decides which files may be read.",
+        "operationId": "get-agent-session-workspace-file",
+        "parameters": [
+          {
+            "description": "Machine id from the machines list.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "Machine id from the machines list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id as the daemon reports it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Session id as the daemon reports it.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path in the session's workspace.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "Path in the session's workspace.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWorkspaceFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Preview a file in a piko session's workspace",
         "tags": [
           "Agents"
         ],
@@ -86302,7 +86914,7 @@
         ]
       },
       "put": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the organization's bootstrap script of the given type, replacing any existing script of that type. Cloud cluster bootstrap scripts run on every cloud cluster before any user bootstrap or health check scripts. User workspace bootstrap scripts run as root in every user workspace in the organization at startup, before the home directory is prepared, receive the username as the first argument, and stop the workspace from starting when they exit non-zero. Every user can read the workspace script from inside their workspace, so it must not contain secrets.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the organization's bootstrap script of the given type, replacing any existing script of that type. Cloud cluster bootstrap scripts run on every cloud cluster before any user bootstrap or health check scripts. User workspace bootstrap scripts run as root in every user workspace in the organization at startup, before the home directory is prepared, receive the username as the first argument, and stop the workspace from starting when they exit non-zero. Only a platform admin can set them. Every user can read the workspace script from inside their workspace, so it must not contain secrets.",
         "operationId": "put-organization-bootstrap-script",
         "parameters": [
           {
@@ -98448,6 +99060,77 @@
         ]
       }
     },
+    "/api/organizations/{organization}/policies/ai-provider-sharing": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets who members can share the AI providers they own with: groups refuses the entire organization, own-groups also refuses groups the provider's owner is not in, and none refuses all sharing. Unset allows the organization and any group. Setting it revokes the current shares it no longer allows. Organization AI connections are not affected.",
+        "operationId": "set-organization-ai-provider-sharing-policy",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Who users can share the AI providers they own with: organization allows the organization and any group, groups allows any group but not the organization, own-groups allows only groups the provider's owner belongs to, none allows no sharing",
+                "enum": [
+                  "organization",
+                  "groups",
+                  "own-groups",
+                  "none"
+                ],
+                "examples": [
+                  "groups"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/StringPolicyOutput"
+                  },
+                  "description": "Map of string policies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set organization policy: ai-provider-sharing",
+        "tags": [
+          "Policies"
+        ]
+      }
+    },
     "/api/organizations/{organization}/policies/allocation-start-date": {
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets allocation-start-date policy for the organization as MM-DD. It names the fiscal years reports show. Allocations created before allocation periods existed also reset their usage on its most recent occurrence each year; newer allocations budget by period instead.",
@@ -99367,6 +100050,71 @@
           }
         },
         "summary": "Set organization policy: flexible-allocation-system",
+        "tags": [
+          "Policies"
+        ]
+      }
+    },
+    "/api/organizations/{organization}/policies/lock-sign-in-methods": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets whether only platform administrators can add, change, delete or test the organization's sign-in methods, or change its disable-password-login policy. Unlocked when unset. Only a platform administrator can set or delete this policy.",
+        "operationId": "set-organization-lock-sign-in-methods-policy",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Policy value",
+                "examples": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/BooleanPolicyOutput"
+                  },
+                  "description": "Map of boolean policies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set organization policy: lock-sign-in-methods",
         "tags": [
           "Policies"
         ]
@@ -105117,7 +105865,7 @@
     },
     "/api/organizations/{organization}/users/{user}/ai-providers/{name}/permissions": {
       "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nGet permissions for an AI provider.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nGet permissions for an AI provider, and who the ai-provider-sharing policy lets it be shared with.",
         "operationId": "get-aiprovider-permissions",
         "parameters": [
           {
@@ -105162,7 +105910,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SubjectPermissions"
+                  "$ref": "#/components/schemas/AIProviderPermissions"
                 }
               }
             },
@@ -105185,7 +105933,7 @@
         ]
       },
       "patch": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nUpdate permissions for an AI provider. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nUpdate permissions for an AI provider. An application/merge-patch+json body changes only the grants it names: true grants, false or null revokes, and a group set to null loses all of its grants. A plain application/json body replaces every grant and is deprecated. Grants the ai-provider-sharing policy doesn't allow are refused; revoking always works.",
         "operationId": "update-aiprovider-permissions",
         "parameters": [
           {
@@ -111886,7 +112634,7 @@
     },
     "/api/organizations/{organization}/users/{user}/external-auth/{authMethod}": {
       "delete": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRemoves an external authentication identifier from a user. Requires the org:users role.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRemoves an external authentication identifier from a user, and emails the user when someone else does it. Only a platform administrator can do this for another user; doing it for yourself requires the org:users role.",
         "operationId": "delete-user-external-auth",
         "parameters": [
           {
@@ -111947,7 +112695,7 @@
         ]
       },
       "put": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates or replaces an external authentication identifier for a user. Requires the org:users role.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates or replaces an external authentication identifier for a user, and emails the user when someone else does it. Only a platform administrator can do this for another user; doing it for yourself requires the org:users role.",
         "operationId": "set-user-external-auth",
         "parameters": [
           {
@@ -115568,7 +116316,7 @@
     },
     "/api/organizations/{organization}/users/{user}/password": {
       "put": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nResets another user's password. Requires the org:admin or org:users role on the organization.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nSets another user's password, ends their login sessions and emails them that it changed. Organization administrators send a password reset link instead.",
         "operationId": "put-organization-user-password",
         "parameters": [
           {
@@ -115623,7 +116371,60 @@
             "description": "Error"
           }
         },
-        "summary": "Reset a user's password",
+        "summary": "Set a user's password",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/api/organizations/{organization}/users/{user}/password/reset-link": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nEmails a password reset link to the address on the user's account. The link is never returned. Requires the org:admin or org:users role on the organization, and the platform must have email and the forgot password feature set up.",
+        "operationId": "send-organization-user-password-reset-link",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Username of the target user.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "description": "Username of the target user.",
+              "examples": [
+                "Jake.Thayne"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a user a password reset link",
         "tags": [
           "Authentication"
         ]
@@ -124252,6 +125053,62 @@
         ]
       }
     },
+    "/api/platform/policies/ai-provider-sharing": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets, for every organization, who users can share the AI providers they own with: organization allows the organization and any group, groups refuses the entire organization, own-groups also refuses groups the provider's owner is not in, and none refuses all sharing. Unset leaves it to each organization. Setting it revokes the current shares it no longer allows. Organization AI connections are not affected.",
+        "operationId": "set-platform-ai-provider-sharing-policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Who users can share the AI providers they own with: organization allows the organization and any group, groups allows any group but not the organization, own-groups allows only groups the provider's owner belongs to, none allows no sharing",
+                "enum": [
+                  "organization",
+                  "groups",
+                  "own-groups",
+                  "none"
+                ],
+                "examples": [
+                  "groups"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/StringPolicyOutput"
+                  },
+                  "description": "Map of string policies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set platform policy: ai-provider-sharing",
+        "tags": [
+          "Policies"
+        ]
+      }
+    },
     "/api/platform/policies/allocation-start-date": {
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the allocation-start-date policy for the platform as MM-DD. Allocation usage resets on the most recent occurrence of this date each year. When unset, allocations count spend over all time.",
@@ -125119,6 +125976,56 @@
           }
         },
         "summary": "Set platform policy: flexible-allocation-system",
+        "tags": [
+          "Policies"
+        ]
+      }
+    },
+    "/api/platform/policies/lock-sign-in-methods": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets whether only platform administrators can add, change, delete or test sign-in methods, or change the disable-password-login policy, in every organization. Unlocked when unset. Setting it either way overrides the organizations' own setting.",
+        "operationId": "set-platform-lock-sign-in-methods-policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Policy value",
+                "examples": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/BooleanPolicyOutput"
+                  },
+                  "description": "Map of boolean policies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set platform policy: lock-sign-in-methods",
         "tags": [
           "Policies"
         ]
@@ -129510,38 +130417,6 @@
           }
         },
         "summary": "Scale down user workspaces",
-        "tags": [
-          "Platform"
-        ]
-      }
-    },
-    "/api/user/apps": {
-      "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nLists the platform's apps you can open, such as ACTIVATE itself and Tandem, for the app launcher.",
-        "operationId": "list-user-apps",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppsOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "List your apps",
         "tags": [
           "Platform"
         ]
