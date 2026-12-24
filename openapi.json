@@ -223,6 +223,7 @@
                 "clusters:manage",
                 "clusters:read",
                 "events:read",
+                "health-monitoring:read",
                 "instances:manage",
                 "instances:read",
                 "kubernetes:deploy",
@@ -2227,6 +2228,11 @@
               "null"
             ]
           },
+          "sendId": {
+            "description": "A name you make up for this send, as a message's sendId is.",
+            "maxLength": 64,
+            "type": "string"
+          },
           "text": {
             "description": "What to tell the running turn.",
             "minLength": 1,
@@ -2404,7 +2410,7 @@
             "type": "integer"
           },
           "prompt": {
-            "description": "The prompt the turn the tail begins in answers, when it comes before the tail: the last prompt before historyStart, unless a turn ended after it. A subagent's turn answers what the main session sent it.",
+            "description": "The last prompt before historyStart, for a reader to pin over the tail's first items. Absent when the tail begins with a prompt. A subagent's prompt is what the main session sent it.",
             "type": "string"
           },
           "prompts": {
@@ -2439,6 +2445,10 @@
           },
           "prefix": {
             "description": "The name of the history before start. Send it as prefix, with start as before, for the page before this one.",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "The last prompt before start, for a reader to pin over the page's first items. Absent when the page begins with a prompt, when none comes before it, and from a machine whose pw predates it.",
             "type": "string"
           },
           "start": {
@@ -2768,7 +2778,7 @@
             "type": "string"
           },
           "antigravityAllowed": {
-            "description": "Organization policy allows Antigravity models, and the machine's pw can run them. Absent when either doesn't. Whether the Antigravity CLI is installed and signed in shows in the machine's Antigravity models.",
+            "description": "Organization policy and the machine's own settings allow Antigravity models, and its pw can run them. Absent when any doesn't. Whether the Antigravity CLI is installed and signed in shows in the machine's Antigravity models.",
             "type": "boolean"
           },
           "archiveAfterTurn": {
@@ -2911,6 +2921,10 @@
           "schedulerType": {
             "description": "Scheduler of an existing cluster.",
             "type": "string"
+          },
+          "sendIds": {
+            "description": "The daemon takes a sendId with a message and with direction, so one that got no answer is safe to send again. A daemon without it refuses the field.",
+            "type": "boolean"
           },
           "sessionGroups": {
             "description": "The daemon stores which of the reader's groups a session is in.",
@@ -3294,10 +3308,41 @@
         ],
         "type": "object"
       },
+      "AgentRewindFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/AgentDiffSource",
+            "description": "What the rewind would do to the files as they are now. A file already as it was is not listed."
+          },
+          "revision": {
+            "description": "Names this preview for a rewind to accept.",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Files the rewind would leave as they are.",
+            "items": {
+              "$ref": "#/components/schemas/AgentRewindSkippedFile"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "changes",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "AgentRewindResult": {
         "additionalProperties": false,
         "properties": {
           "filesRestored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "filesSkipped": {
+            "description": "Files the accepted preview said the rewind would leave alone.",
             "format": "int64",
             "type": "integer"
           },
@@ -3316,12 +3361,44 @@
           "undoId": {
             "description": "Saved timeline to switch back to.",
             "type": "string"
+          },
+          "undoMode": {
+            "description": "Mode that switches back to the saved timeline. Absent from a machine whose pw is too old to say.",
+            "enum": [
+              "code_and_conversation",
+              "conversation"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "prompt",
           "filesRestored",
           "mode"
+        ],
+        "type": "object"
+      },
+      "AgentRewindSkippedFile": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the file can't be restored from here: it is outside the session's workspace, in another worktree or repository, one of piko's or git's own files, one the session's rules don't let it write unasked, or reached through a link.",
+            "enum": [
+              "outside_workspace",
+              "other_checkout",
+              "protected",
+              "denied",
+              "not_regular"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
         ],
         "type": "object"
       },
@@ -3850,6 +3927,9 @@
           },
           "claudeAccount": {
             "type": "string"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ContextUsage"
           },
           "createdAt": {
             "format": "date-time",
@@ -5432,6 +5512,11 @@
             "description": "End of the period (exclusive)",
             "format": "date-time",
             "type": "string"
+          },
+          "inDefaultSeries": {
+            "description": "The period belongs to the organization's default series, which By period reports by",
+            "readOnly": true,
+            "type": "boolean"
           },
           "name": {
             "description": "Period name",
@@ -10475,7 +10560,7 @@
             "type": "number"
           },
           "workspaceType": {
-            "description": "Built-in workspace type fallback (docker).",
+            "description": "Built-in workspace type fallback (k8s).",
             "type": "string"
           }
         },
@@ -13167,7 +13252,7 @@
             "type": "string"
           },
           "problems": {
-            "description": "What keeps the cluster from starting, each with the fields to change; empty when nothing does.",
+            "description": "What keeps the cluster from starting, or an existing cluster from connecting, each with the fields to change; empty when nothing does.",
             "items": {
               "$ref": "#/components/schemas/Problem"
             },
@@ -13191,7 +13276,7 @@
             "type": "string"
           },
           "problems": {
-            "description": "What keeps the cluster from starting, each with the fields to change; empty when nothing does.",
+            "description": "What keeps the cluster from starting, or an existing cluster from connecting, each with the fields to change; empty when nothing does.",
             "items": {
               "$ref": "#/components/schemas/Problem"
             },
@@ -15153,6 +15238,7 @@
                 "clusters:manage",
                 "clusters:read",
                 "events:read",
+                "health-monitoring:read",
                 "instances:manage",
                 "instances:read",
                 "kubernetes:deploy",
@@ -15247,6 +15333,7 @@
                 "clusters:manage",
                 "clusters:read",
                 "events:read",
+                "health-monitoring:read",
                 "instances:manage",
                 "instances:read",
                 "kubernetes:deploy",
@@ -17844,12 +17931,16 @@
             "description": "User email address",
             "type": "string"
           },
+          "emailSignUpLink": {
+            "description": "Email the user a link to choose their password, which works once, for 7 days. Only for an active user without a password. The user is created even when the email can't be sent, and signUpLink says why.",
+            "type": "boolean"
+          },
           "name": {
             "description": "User's display name",
             "type": "string"
           },
           "password": {
-            "description": "User password. Leave blank to disable password login; the user can still sign in later via password reset if that feature is enabled on the platform.",
+            "description": "User password, which only a platform administrator can set. Leave it out and set emailSignUpLink to let the user choose their own.",
             "type": "string"
           },
           "uid": {
@@ -17888,6 +17979,10 @@
           },
           "organization": {
             "type": "string"
+          },
+          "signUpLink": {
+            "$ref": "#/components/schemas/SignUpLinkReport",
+            "description": "What became of the sign-up link. Absent when none was asked for."
           },
           "username": {
             "type": "string"
@@ -20879,6 +20974,10 @@
       "ExistingCluster": {
         "additionalProperties": false,
         "properties": {
+          "agentHoldsUserToken": {
+            "description": "Whether the cluster's agent signed in with a token of its owner's and was never offered an enrollment of its own. The workspace may send another user token only while this is true, and never because of what the login node reports",
+            "type": "boolean"
+          },
           "agentVersion": {
             "description": "Version the connected agent reported when its tunnel registered; empty when no tunnel is registered",
             "type": "string"
@@ -20949,6 +21048,7 @@
           "remoteHost",
           "key",
           "tunnelConnected",
+          "agentHoldsUserToken",
           "sessionHost",
           "sessionAddress",
           "variables",
@@ -22415,6 +22515,20 @@
       "FleetUpgradeResult": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "description": "Problem code of why the agent was not updated, such as cluster_scheduler_busy.",
+            "type": "string"
+          },
+          "connectedUsers": {
+            "description": "For a busy agent, who has an SSH shell or file transfer open through it, or had a resumable SSH shell open in the last 10 minutes.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "detail": {
             "description": "Why the agent was not updated, when there is more to say.",
             "type": "string"
@@ -22447,12 +22561,39 @@
               "error"
             ],
             "type": "string"
+          },
+          "sessions": {
+            "description": "For a busy agent, the sessions starting or running through it.",
+            "items": {
+              "$ref": "#/components/schemas/FleetUpgradeSession"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "name",
           "result"
+        ],
+        "type": "object"
+      },
+      "FleetUpgradeSession": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Name of the session.",
+            "type": "string"
+          },
+          "username": {
+            "description": "Owner of the session.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -22499,7 +22640,7 @@
             "type": "string"
           },
           "owner": {
-            "description": "Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization. An existing cluster's desktop settings are left out when you name someone else, unless you are a platform administrator.",
+            "description": "Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization. An existing cluster's desktop settings are copied only when its owner or a platform administrator, signed in as themselves, makes the copy.",
             "type": "string"
           },
           "version": {
@@ -22516,6 +22657,10 @@
       "ForkMarketplaceItemOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "desktopSettingsLeftOut": {
+            "description": "Whether an existing cluster was created without the listing's desktop settings, which only the cluster's owner can add, signed in as themselves.",
+            "type": "boolean"
+          },
           "name": {
             "description": "Name of the created resource.",
             "type": "string"
@@ -22527,7 +22672,8 @@
         },
         "required": [
           "name",
-          "type"
+          "type",
+          "desktopSettingsLeftOut"
         ],
         "type": "object"
       },
@@ -22714,6 +22860,16 @@
             ],
             "format": "int64",
             "type": "integer"
+          },
+          "loginAddresses": {
+            "description": "When listing clusters, the hosts SSH and workflow steps use to reach the cluster, without ports: for a managed cluster, its login node's; for an existing cluster of your own, its login nodes, jump node and last reported host. Left out for other people's clusters, and for a credential whose scopes don't include clusters:manage. A workspace never lets another cluster take one of these.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "maxNodes": {
             "description": "The maximum number of nodes the cluster can scale to.",
@@ -33973,6 +34129,10 @@
             "description": "Resolved publisher name (username or org display name)",
             "type": "string"
           },
+          "revision": {
+            "description": "Identifies the item's versions and their settings, and changes when any of them does. To verify what you reviewed, send it as reviewedRevision.",
+            "type": "string"
+          },
           "slug": {
             "description": "URL-friendly identifier",
             "type": "string"
@@ -34131,6 +34291,7 @@
           "subtype",
           "type",
           "verified",
+          "revision",
           "featured",
           "tags",
           "versions",
@@ -35727,7 +35888,7 @@
             "type": "string"
           },
           "problems": {
-            "description": "What keeps the cluster from starting, each with the fields to change; empty when nothing does.",
+            "description": "What keeps the cluster from starting, or an existing cluster from connecting, each with the fields to change; empty when nothing does.",
             "items": {
               "$ref": "#/components/schemas/Problem"
             },
@@ -37134,6 +37295,10 @@
               "null"
             ]
           },
+          "service_documentation": {
+            "description": "URL of the page listing the API endpoints each scope opens",
+            "type": "string"
+          },
           "subject_types_supported": {
             "description": "JSON array containing a list of subject identifier types",
             "items": {
@@ -37184,6 +37349,7 @@
           "device_authorization_endpoint",
           "registration_endpoint",
           "jwks_uri",
+          "service_documentation",
           "scopes_supported",
           "response_types_supported",
           "response_modes_supported",
@@ -40342,12 +40508,17 @@
             "description": "Allocation name",
             "type": "string"
           },
+          "budget": {
+            "description": "With a series, what the allocation budgets in the windows the period counts. Absent without a series, or when it budgets nothing there.",
+            "format": "double",
+            "type": "number"
+          },
           "period": {
             "description": "Allocation period name",
             "type": "string"
           },
           "used": {
-            "description": "Spend in the period, or in its current month for one that repeats monthly, including the allocations below it in the same unit and live estimates",
+            "description": "Spend in the period, or in its current month for one that repeats monthly, including the allocations below it in the same unit and live estimates. With a series, spend in the windows the period counts.",
             "format": "double",
             "type": "number"
           }
@@ -40712,6 +40883,10 @@
       "PlatformSettings": {
         "additionalProperties": false,
         "properties": {
+          "accountCreationLimited": {
+            "description": "Indicates that only platform administrators can create accounts on this platform, and the user isn't one. Only returned when true.",
+            "type": "boolean"
+          },
           "availableAuthMethods": {
             "description": "The platform-wide authentication methods available.",
             "items": {
@@ -40743,6 +40918,10 @@
           },
           "hasTermsAndConditions": {
             "description": "Indicates Terms \u0026 Conditions are set and every user must accept them. The full document is fetched separately from /api/settings/terms. Only returned when onboarding is enabled and the text is set.",
+            "type": "boolean"
+          },
+          "issuesCertificates": {
+            "description": "Indicates that the platform issues proxy certificates, to users of the organizations whose issue-certificates and lock-sign-in-methods policies are both true. Only returned when true and the user is authenticated.",
             "type": "boolean"
           },
           "language": {
@@ -41031,14 +41210,6 @@
             "description": "Whether this platform has a cluster connector deployed. Without one, clusterConnector can only be off.",
             "type": "boolean"
           },
-          "createk8sPVC": {
-            "description": "Indicates if k8s PVC should be created for workspaces.",
-            "type": "boolean"
-          },
-          "deleteUserFilesOnDelete": {
-            "description": "Indicates if user files should be deleted when their account is deleted.",
-            "type": "boolean"
-          },
           "dockerWorkspaceSettings": {
             "$ref": "#/components/schemas/DockerWorkspaceSettings"
           },
@@ -41192,6 +41363,10 @@
             "description": "Markdown Terms \u0026 Conditions every user must accept: new users during onboarding, existing users after it is added or changed. Empty disables the prompt.",
             "type": "string"
           },
+          "upgraderInstalled": {
+            "description": "Whether this install has the upgrader, which the Helm chart's upgrader.enabled sets. Without it, the platform can't upgrade itself.",
+            "type": "boolean"
+          },
           "useBuiltinChangelog": {
             "description": "Whether the Changelog page serves the changelog bundled into this build instead of fetching the live one from parallelworks.com. Off by default; turn it on for air-gapped deployments.",
             "type": "boolean"
@@ -41224,6 +41399,7 @@
           "sshHostKeyVerification",
           "clusterConnector",
           "clusterConnectorAvailable",
+          "upgraderInstalled",
           "bucketTokenTtlMinutes",
           "gcsHmacRotationEnabled",
           "workflowRunTokensEnabled",
@@ -43089,7 +43265,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43180,7 +43356,7 @@
             "type": "string"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43269,7 +43445,7 @@
             "type": "string"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43358,7 +43534,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43496,7 +43672,7 @@
             "type": "boolean"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43573,7 +43749,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43643,7 +43819,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43720,7 +43896,7 @@
             "type": "string"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43818,7 +43994,7 @@
             "type": "string"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -43895,7 +44071,7 @@
             "type": "object"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44038,7 +44214,7 @@
             "type": "boolean"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44142,7 +44318,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44212,7 +44388,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44289,7 +44465,7 @@
             "type": "string"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44369,7 +44545,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44462,7 +44638,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44603,7 +44779,7 @@
             "type": "boolean"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44673,7 +44849,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44803,7 +44979,7 @@
             "type": "boolean"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44873,7 +45049,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -44946,7 +45122,7 @@
             ]
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -45080,7 +45256,7 @@
             "type": "boolean"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -45166,7 +45342,7 @@
             "type": "string"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).",
             "type": "boolean"
           },
           "version": {
@@ -50310,6 +50486,11 @@
               "null"
             ]
           },
+          "sendId": {
+            "description": "A name you make up for this send. Sent again under the same name after no answer came, the message is answered as it was the first time rather than taken twice. Only for a machine with sendIds.",
+            "maxLength": 64,
+            "type": "string"
+          },
           "text": {
             "description": "The message to send. Empty continues the turn, which is how the terminal wakes background work.",
             "type": "string"
@@ -50978,6 +51159,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "subagentDailyLimit": {
+            "format": "int64",
+            "type": "integer"
+          },
           "subagentDepth": {
             "format": "int64",
             "type": "integer"
@@ -51514,6 +51699,20 @@
           "tail",
           "lines"
         ],
+        "type": "object"
+      },
+      "SignUpLinkReport": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "description": "The language the problem's detail is written in, as Content-Language names it.",
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/Problem",
+            "description": "Why a sign-up link can't be, or wasn't, emailed. Absent when nothing stops it."
+          }
+        },
         "type": "object"
       },
       "SingleQuotaResponse": {
@@ -54107,14 +54306,6 @@
             ],
             "type": "string"
           },
-          "createk8sPVC": {
-            "description": "Whether to create a PVC for k8s workspaces.",
-            "type": "boolean"
-          },
-          "deleteUserFilesOnDelete": {
-            "description": "Whether to delete user files on account deletion.",
-            "type": "boolean"
-          },
           "dockerWorkspaceSettings": {
             "$ref": "#/components/schemas/DockerWorkspaceSettings",
             "description": "Docker workspace settings."
@@ -54839,6 +55030,10 @@
             "description": "Publish under the organization display name (org admins only).",
             "type": "boolean"
           },
+          "reviewedRevision": {
+            "description": "The revision, from the listing, that the platform administrator reviewed. Verifying is refused if the listing's versions or their settings have changed since.",
+            "type": "string"
+          },
           "slug": {
             "description": "URL-friendly identifier.",
             "maxLength": 100,
@@ -54853,7 +55048,7 @@
             "type": "array"
           },
           "verified": {
-            "description": "Mark as verified (platform admins only).",
+            "description": "Mark as verified (platform admins only, signed in as themselves, so not from a workflow run). Verifying a listing needs reviewedRevision; without it, true is accepted only for a listing that is already verified, and changes nothing.",
             "type": "boolean"
           }
         },
@@ -55585,7 +55780,7 @@
         "additionalProperties": false,
         "properties": {
           "force": {
-            "description": "Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.",
+            "description": "Update even when jobs or sessions are running or people are connected through the agent. Scheduler jobs and session processes keep running, but connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts. A job on a cluster whose compute nodes reach the platform through the agent can lose contact with the platform.",
             "type": "boolean"
           },
           "ids": {
@@ -55973,11 +56168,20 @@
           "username": {
             "description": "Username",
             "type": "string"
+          },
+          "years": {
+            "description": "Calendar years (UTC) in which the user was active, newest first",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
           "username",
-          "activeDays"
+          "activeDays",
+          "years"
         ],
         "type": "object"
       },
@@ -57465,6 +57669,10 @@
             "description": "The run's jobs keyed by name, in the order the workflow declares them.",
             "type": "object"
           },
+          "hasYaml": {
+            "description": "Whether the run kept the workflow YAML it ran with, so it can run again from it.",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -57509,6 +57717,10 @@
             "additionalProperties": true,
             "type": "object"
           },
+          "savedWorkflow": {
+            "description": "Whether a workflow document still backs this run, so its workflow page resolves.",
+            "type": "boolean"
+          },
           "slug": {
             "type": "string"
           },
@@ -57543,7 +57755,9 @@
           "id",
           "user",
           "inlineRun",
-          "marketplace"
+          "marketplace",
+          "savedWorkflow",
+          "hasYaml"
         ],
         "type": "object"
       },
@@ -57638,6 +57852,10 @@
           "displayName": {
             "type": "string"
           },
+          "hasYaml": {
+            "description": "Whether the run kept the workflow YAML it ran with, so it can run again from it.",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -57665,6 +57883,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "savedWorkflow": {
+            "description": "Whether a workflow document still backs this run, so its workflow page resolves.",
+            "type": "boolean"
+          },
           "slug": {
             "type": "string"
           },
@@ -57689,7 +57911,9 @@
           "id",
           "user",
           "inlineRun",
-          "marketplace"
+          "marketplace",
+          "savedWorkflow",
+          "hasYaml"
         ],
         "type": "object"
       },
@@ -58222,6 +58446,7 @@
               "clusters:read": "List the user's clusters and read their status, nodes and cost estimate.",
               "code:session": "Minted by the platform for a pw code session's daemon, and never requested by a key or an application: the AI gateway and the organization's pw code settings.",
               "events:read": "Read the events of the resources the user can see.",
+              "health-monitoring:read": "Read the latest health report from each deployment that reports to this platform. Works only for a platform administrator, and only an API key can hold it.",
               "instances:manage": "Start and stop the user's instances.",
               "instances:read": "List the user's instances and read their status.",
               "kubernetes:deploy": "Deploy, upgrade, roll back and restart workloads and Helm charts in the user's Kubernetes namespaces. A workload it deploys can use the namespace's Secrets.",
@@ -58239,7 +58464,31 @@
             "tokenUrl": "/api/oidc/token"
           }
         },
-        "type": "oauth2"
+        "type": "oauth2",
+        "x-full-access-scope": "platform",
+        "x-scope-includes": {
+          "clusters:manage": [
+            "clusters:read"
+          ],
+          "code:session": [
+            "ai:inference"
+          ],
+          "instances:manage": [
+            "instances:read"
+          ],
+          "sessions:manage": [
+            "sessions:read"
+          ],
+          "storage:manage": [
+            "storage:read"
+          ],
+          "workflows:run": [
+            "workflows:read"
+          ]
+        },
+        "x-system-scopes": [
+          "code:session"
+        ]
       },
       "registrationToken": {
         "description": "An initial access token the platform issued to a workload (RFC 7591), or the registration access token its registration returned (RFC 7592). Only the client registration endpoints take it.",
@@ -58354,7 +58603,8 @@
         "summary": "Get OAuth authorization server metadata",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/.well-known/pki-validation/{filename}": {
@@ -58536,7 +58786,8 @@
         "tags": [
           "Agent"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/agents/upgrade": {
@@ -58578,7 +58829,8 @@
         "tags": [
           "Agent"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/agents/{clusterId}/upgrade": {
@@ -58607,12 +58859,12 @@
             }
           },
           {
-            "description": "Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.",
+            "description": "Update even when jobs or sessions are running or people are connected through the agent. Scheduler jobs and session processes keep running, but connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts. A job on a cluster whose compute nodes reach the platform through the agent can lose contact with the platform.",
             "explode": false,
             "in": "query",
             "name": "force",
             "schema": {
-              "description": "Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.",
+              "description": "Update even when jobs or sessions are running or people are connected through the agent. Scheduler jobs and session processes keep running, but connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts. A job on a cluster whose compute nodes reach the platform through the agent can lose contact with the platform.",
               "type": "boolean"
             }
           }
@@ -58643,7 +58895,8 @@
         "tags": [
           "Agent"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/alerts": {
@@ -58705,7 +58958,8 @@
         "summary": "Get platform alerts",
         "tags": [
           "Platform Alerts"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nCreate a new platform alert",
@@ -58744,7 +58998,8 @@
         "summary": "Create a platform alert",
         "tags": [
           "Platform Alerts"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/alerts/{id}": {
@@ -58785,7 +59040,8 @@
         "summary": "Delete a platform alert",
         "tags": [
           "Platform Alerts"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs": {
@@ -58895,7 +59151,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/overview": {
@@ -58928,7 +59185,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/queues/{queue}/pause": {
@@ -58969,7 +59227,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/queues/{queue}/resume": {
@@ -59010,7 +59269,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/{jobId}/cancel": {
@@ -59058,7 +59318,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/{jobId}/logs": {
@@ -59150,7 +59411,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/{jobId}/logs/stream": {
@@ -59242,7 +59504,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/background-jobs/{jobId}/retry": {
@@ -59290,7 +59553,8 @@
         "tags": [
           "Maintenance"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/crosscheck": {
@@ -59328,7 +59592,8 @@
         "summary": "Get billing cross-check data",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy": {
@@ -59390,7 +59655,8 @@
         "summary": "Get realtime estimator accuracy summary",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy/categories": {
@@ -59458,7 +59724,8 @@
         "summary": "Get realtime estimator accuracy by category",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy/export": {
@@ -59548,7 +59815,8 @@
         "summary": "Export realtime estimator accuracy data",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy/outliers": {
@@ -59650,7 +59918,8 @@
         "summary": "Get realtime estimator accuracy outliers",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy/refresh": {
@@ -59675,7 +59944,8 @@
         "summary": "Rebuild realtime estimator accuracy data",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy/trend": {
@@ -59763,7 +60033,8 @@
         "summary": "Get realtime estimator accuracy trend",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/realtime-accuracy/uncovered": {
@@ -59831,7 +60102,8 @@
         "summary": "Get invoiced categories the realtime estimator does not cover",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/runs": {
@@ -59889,7 +60161,8 @@
         "summary": "List billing runs",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/runs/{id}": {
@@ -59929,7 +60202,8 @@
         "summary": "Delete a billing run",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns a single billing run with full per-credential details. Requires platform admin or billing admin.",
@@ -59974,7 +60248,8 @@
         "summary": "Get a billing run",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/skus": {
@@ -60093,7 +60368,8 @@
         "summary": "List managed SKUs",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/billing/skus/export": {
@@ -60135,7 +60411,8 @@
         "summary": "Export managed SKUs as CSV",
         "tags": [
           "Billing"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/errors": {
@@ -60218,7 +60495,8 @@
         "tags": [
           "Error Logs"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/errors/test": {
@@ -60244,7 +60522,8 @@
         "tags": [
           "Error Logs"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/events": {
@@ -60450,7 +60729,8 @@
         "summary": "List Platform Events",
         "tags": [
           "Events"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/events/actors": {
@@ -60512,7 +60792,8 @@
         "summary": "List Platform Event Actors",
         "tags": [
           "Events"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/events/export": {
@@ -60703,7 +60984,8 @@
         "summary": "Export Platform Events",
         "tags": [
           "Events"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/audit": {
@@ -60882,7 +61164,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/audit/export": {
@@ -61018,7 +61301,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/audit/verify": {
@@ -61051,7 +61335,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "Starts recomputing the whole audit hash chain in the background, one verification at a time across replicas; the result is kept until the next. Platform admins only.",
@@ -61082,7 +61367,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/issuances": {
@@ -61220,7 +61506,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/keys": {
@@ -61253,7 +61540,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/kinds": {
@@ -61292,7 +61580,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/maintenance": {
@@ -61325,7 +61614,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "Starts maintenance in the background, one run at a time across replicas: expired versions are destroyed, deleted secrets past their grace purged, data keys rewrapped off retired master keys, and the issuance ledger pruned. confirm is maintenance. Platform admins only.",
@@ -61366,7 +61656,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/cloud-accounts": {
@@ -61443,7 +61734,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/cloud-accounts/mode": {
@@ -61486,7 +61778,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/failures": {
@@ -61557,7 +61850,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "Sets the triage state of every failure in a group. Platform admins only.",
@@ -61598,7 +61892,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/items": {
@@ -61683,7 +61978,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/items/accept-delete": {
@@ -61726,7 +62022,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/reentry": {
@@ -61769,7 +62066,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/retire-vault": {
@@ -61812,7 +62110,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/runs": {
@@ -61865,7 +62164,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "Starts a sync, repair, verify or dry run of the secrets Haven routes, one at a time across replicas. Platform admins only.",
@@ -61906,7 +62206,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/runs/{id}": {
@@ -61950,7 +62251,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/sequence/retry": {
@@ -61983,7 +62285,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/sequence/start": {
@@ -62016,7 +62319,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/sequence/stop": {
@@ -62049,7 +62353,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/migration/status": {
@@ -62082,7 +62387,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/namespaces": {
@@ -62149,7 +62455,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/namespaces/rotate": {
@@ -62192,7 +62499,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/overview": {
@@ -62225,7 +62533,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/policies": {
@@ -62264,7 +62573,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "Creates or replaces a policy; confirm repeats its path glob. Core's seeded policies, and admin or a scope under _haven for this page's own principal, are refused. Platform admins only.",
@@ -62305,7 +62615,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/policies/delete": {
@@ -62341,7 +62652,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/policies/preview": {
@@ -62384,7 +62696,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret": {
@@ -62431,7 +62744,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/activity": {
@@ -62499,7 +62813,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/check": {
@@ -62542,7 +62857,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/create": {
@@ -62585,7 +62901,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/delete": {
@@ -62621,7 +62938,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/destroy-version": {
@@ -62657,7 +62975,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/issue": {
@@ -62707,7 +63026,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/labels": {
@@ -62750,7 +63070,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/purge": {
@@ -62786,7 +63107,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/restore-version": {
@@ -62829,7 +63151,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/rotate": {
@@ -62872,7 +63195,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secret/undelete": {
@@ -62908,7 +63232,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secrets": {
@@ -63091,7 +63416,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/secrets/children": {
@@ -63173,7 +63499,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/haven/stats": {
@@ -63220,7 +63547,8 @@
         "tags": [
           "Haven"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/images/compliance": {
@@ -63252,7 +63580,8 @@
         "summary": "Base image compliance inventory",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/indexes": {
@@ -63284,7 +63613,8 @@
         "summary": "Get predefined index status",
         "tags": [
           "Indexes"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nCreates a single predefined MongoDB index",
@@ -63324,7 +63654,8 @@
         "summary": "Create a predefined index",
         "tags": [
           "Indexes"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nDrops and recreates a single predefined MongoDB index so it matches the code definition",
@@ -63364,7 +63695,8 @@
         "summary": "Update a predefined index",
         "tags": [
           "Indexes"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/indexes/missing": {
@@ -63396,7 +63728,8 @@
         "summary": "Create all missing predefined indexes",
         "tags": [
           "Indexes"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/indexes/stale": {
@@ -63438,7 +63771,8 @@
         "summary": "Delete a stale index",
         "tags": [
           "Indexes"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/maintenance/infrastructures/orphaned/cleanup": {
@@ -63470,7 +63804,8 @@
         "summary": "Delete orphaned infrastructures",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/maintenance/infrastructures/orphaned/preview": {
@@ -63502,7 +63837,8 @@
         "summary": "Preview orphaned infrastructures cleanup",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/maintenance/workflow-runs/old/cleanup": {
@@ -63543,7 +63879,8 @@
         "summary": "Delete old workflow runs",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/maintenance/workflow-runs/old/preview": {
@@ -63591,7 +63928,8 @@
         "summary": "Preview old workflow runs cleanup",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/maintenance/workflow-runs/orphaned/cleanup": {
@@ -63623,7 +63961,8 @@
         "summary": "Delete orphaned workflow runs",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/maintenance/workflow-runs/orphaned/preview": {
@@ -63655,7 +63994,8 @@
         "summary": "Preview orphaned workflow runs cleanup",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/mau": {
@@ -63718,7 +64058,8 @@
         "summary": "Get platform MAU statistics",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/migrations/logs": {
@@ -63744,7 +64085,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "Returns the list of all migration run logs",
@@ -63781,7 +64123,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/migrations/logs/{id}": {
@@ -63819,7 +64162,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/migrations/registry": {
@@ -63858,7 +64202,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/migrations/run": {
@@ -63901,7 +64246,8 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/migrations/run/{id}": {
@@ -63947,12 +64293,13 @@
         "tags": [
           "Migrations"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/platform/upgrade": {
       "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns what the upgrader, a preview the chart's values turn on, last reported: the running version, the versions the platform would upgrade to, the latest upgrade and its outcome, and how upgrades are set. Without the upgrader, enabled is false.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns what the upgrader, which the chart installs unless its values turn it off, last reported: the running version, the versions the platform would upgrade to, the latest upgrade and its outcome, and how upgrades are set. Without the upgrader, enabled is false.",
         "operationId": "get-platform-upgrade",
         "responses": {
           "200": {
@@ -63979,7 +64326,8 @@
         "summary": "Get the platform's upgrades",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/platform/upgrade/clear-failed": {
@@ -64021,7 +64369,8 @@
         "summary": "Clear failed platform upgrade versions",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/platform/upgrade/hold": {
@@ -64063,7 +64412,8 @@
         "summary": "Hold automatic platform upgrades",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/platform/upgrade/notes": {
@@ -64112,7 +64462,8 @@
         "summary": "Get the release notes of an upgrade",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/platform/upgrade/request": {
@@ -64154,7 +64505,8 @@
         "summary": "Request a platform upgrade",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/platform/upgrade/versions": {
@@ -64196,7 +64548,8 @@
         "summary": "Set which versions the platform upgrades to",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/previews/cleanup": {
@@ -64228,7 +64581,8 @@
         "summary": "Remove orphaned previews from all users",
         "tags": [
           "Previews"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/previews/stats": {
@@ -64260,7 +64614,8 @@
         "summary": "Get preview adoption statistics",
         "tags": [
           "Previews"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/previews/{flag}": {
@@ -64297,7 +64652,8 @@
         "summary": "Disable a platform-wide preview",
         "tags": [
           "Previews"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nEnables a preview at the platform level, making it active for all users. Platform-level previews cannot be individually disabled by users.",
@@ -64332,7 +64688,8 @@
         "summary": "Enable a platform-wide preview",
         "tags": [
           "Previews"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/previews/{flag}/users": {
@@ -64403,7 +64760,8 @@
         "summary": "List users with a preview enabled",
         "tags": [
           "Previews"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products": {
@@ -64435,7 +64793,8 @@
         "summary": "List platform products",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/ai/catalog": {
@@ -64477,7 +64836,8 @@
         "summary": "Create AI integration catalog entry",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/ai/catalog/{catalogEntryId}": {
@@ -64522,7 +64882,8 @@
         "summary": "Delete AI integration catalog entry",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nUpdates an AI integration definition or lifecycle. Blocking and retirement immediately suspend referenced connections.",
@@ -64572,7 +64933,8 @@
         "summary": "Update AI integration catalog entry",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/ai/catalog/{catalogEntryId}/icon": {
@@ -64607,7 +64969,8 @@
         "summary": "Remove AI integration icon",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nSets a custom AI integration's icon to a preset or a thumbnail from the admin's library. Built-in providers keep their own artwork.",
@@ -64657,7 +65020,8 @@
         "summary": "Set AI integration icon",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/ai/catalog/{catalogEntryId}/models": {
@@ -64699,7 +65063,8 @@
         "summary": "List models reported for an AI integration",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/ai/connections/{connectionId}": {
@@ -64734,7 +65099,8 @@
         "summary": "Delete AI connection",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nMaps an existing connection to an approved catalog entry as its authoritative policy. Ownership does not change.",
@@ -64777,7 +65143,8 @@
         "summary": "Map existing AI connection",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/ai/detail": {
@@ -64809,7 +65176,8 @@
         "summary": "Get AI product configuration",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/compute/proxy-whitelist": {
@@ -64841,7 +65209,8 @@
         "summary": "Get compute proxy whitelist",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nRestricts platform routing and replaces the proxy whitelist. Once restricted, clusters outside the whitelist connect directly instead of proxying through the platform.",
@@ -64881,7 +65250,8 @@
         "summary": "Update compute proxy whitelist",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/compute/proxy-whitelist/cluster-hosts": {
@@ -64945,7 +65315,8 @@
         "summary": "List existing-cluster hosts",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/products/{product}": {
@@ -64990,7 +65361,8 @@
         "summary": "Set platform product state",
         "tags": [
           "Products"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/reports": {
@@ -65054,7 +65426,8 @@
         "tags": [
           "Platform Reports"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "post": {
         "deprecated": true,
@@ -65095,7 +65468,8 @@
         "tags": [
           "Platform Reports"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/reports/{id}": {
@@ -65138,7 +65512,8 @@
         "tags": [
           "Platform Reports"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "get": {
         "deprecated": true,
@@ -65186,7 +65561,8 @@
         "tags": [
           "Platform Reports"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "deprecated": true,
@@ -65243,7 +65619,8 @@
         "tags": [
           "Platform Reports"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources": {
@@ -65474,7 +65851,8 @@
         "summary": "List cloud resources",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources/clusters": {
@@ -65664,7 +66042,8 @@
         "summary": "List cluster deployments with their resources",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources/credentials": {
@@ -65750,7 +66129,8 @@
         "summary": "Per-cloud-account credential and listing status",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources/delete-deployment": {
@@ -65792,7 +66172,8 @@
         "summary": "Delete every cloud resource belonging to a deployment",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources/import": {
@@ -65834,7 +66215,8 @@
         "summary": "Import a cloud resource the platform did not create",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources/orphan-mute": {
@@ -65876,7 +66258,8 @@
         "summary": "Unmute orphan alerts for a deployment or individual resources",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nStops the recurring orphan alert from naming the targeted deployment or resources. Detection keeps running and muted orphans stay visible on the resources page.",
@@ -65916,7 +66299,8 @@
         "summary": "Mute orphan alerts for a deployment or individual resources",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/resources/summary": {
@@ -65987,7 +66371,8 @@
         "summary": "Per-type active and orphan resource counts",
         "tags": [
           "Resources"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/admin/user-workspace/users/{user}/{type}/kill": {
@@ -66034,7 +66419,8 @@
         "summary": "Kill User Workspace",
         "tags": [
           "User Workspaces"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/agent/alive": {
@@ -66155,7 +66541,8 @@
         "summary": "Node Heartbeat",
         "tags": [
           "Clusters"
-        ]
+        ],
+        "x-credential": "agent"
       }
     },
     "/api/agent/register": {
@@ -66204,7 +66591,8 @@
         "summary": "Register Node",
         "tags": [
           "Clusters"
-        ]
+        ],
+        "x-credential": "registration-token"
       }
     },
     "/api/ai-usage/breakdown": {
@@ -67812,7 +68200,9 @@
         "summary": "Create API key",
         "tags": [
           "API Keys"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/apikeys/{name}": {
@@ -67849,7 +68239,8 @@
         "summary": "Delete API key",
         "tags": [
           "API Keys"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/auth/session": {
@@ -67886,7 +68277,7 @@
     },
     "/api/auth/session/activity": {
       "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nReturns when the current browser sign-in ends, and when it ends for inactivity under the browser-sign-in-idle-timeout policy. Reading it does not count as activity.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nReturns when the current browser sign-in ends, and when it ends for inactivity under the browser-sign-in-idle-timeout policy. Reading it does not count as activity.",
         "operationId": "get-auth-session-activity",
         "responses": {
           "200": {
@@ -67913,10 +68304,12 @@
         "summary": "Get sign-in deadlines",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       },
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRecords that the person behind the current browser sign-in is using it, which restarts the browser-sign-in-idle-timeout clock, and returns the new deadlines. Call it on clicks and key presses, not from background requests.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nRecords that the person behind the current browser sign-in is using it, which restarts the browser-sign-in-idle-timeout clock, and returns the new deadlines. Call it on clicks and key presses, not from background requests.",
         "operationId": "record-auth-session-activity",
         "responses": {
           "200": {
@@ -67943,7 +68336,9 @@
         "summary": "Record sign-in activity",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/auth/sso/oidc/callback": {
@@ -68025,7 +68420,8 @@
         "summary": "OIDC login callback",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/auth/sso/oidc/redirect/{authID}": {
@@ -68074,13 +68470,14 @@
         "summary": "Redirect to OIDC auth",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/auth/token": {
       "get": {
         "deprecated": true,
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nGenerates a token for the authenticated user. The token can be used for API authentication.\n\nThis route is deprecated: sign in with `pw auth login` instead, and use an API key for automation.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nGenerates a token for the authenticated user. The token can be used for API authentication. The only API key it takes is the one the platform gives a workspace.\n\nThis route is deprecated: sign in with `pw auth login` instead, and use an API key for automation.",
         "operationId": "get-auth-token",
         "parameters": [
           {
@@ -68130,7 +68527,9 @@
         "summary": "Generate a user token",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/auth/whoami": {
@@ -70476,6 +70875,74 @@
           }
         },
         "summary": "List a piko session's rewind checkpoints",
+        "tags": [
+          "Agents"
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/code/machines/{machine}/sessions/{id}/checkpoints/{checkpointId}/files": {
+      "get": {
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nNot available yet, so it always refuses. A rewind sent without a preview restores every file or is refused.",
+        "operationId": "preview-agent-session-rewind",
+        "parameters": [
+          {
+            "description": "Machine id from the machines list.",
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "description": "Machine id from the machines list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id as the daemon reports it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Session id as the daemon reports it.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id from the session's list of checkpoints.",
+            "in": "path",
+            "name": "checkpointId",
+            "required": true,
+            "schema": {
+              "description": "Id from the session's list of checkpoints.",
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRewindFiles"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview the files a rewind restores",
         "tags": [
           "Agents"
         ],
@@ -74752,7 +75219,8 @@
         "summary": "Get default desktop session wallpaper",
         "tags": [
           "Organization Theme"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/disks": {
@@ -75723,10 +76191,27 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "oauth2": [
+              "health-monitoring:read"
+            ]
+          },
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          },
+          {
+            "basic": []
+          }
+        ],
         "summary": "List monitored deployments",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/health-monitoring/heartbeat": {
@@ -75907,7 +76392,8 @@
         "summary": "Get instance facts for pwagent",
         "tags": [
           "Instances"
-        ]
+        ],
+        "x-credential": "agent"
       }
     },
     "/api/instances/status": {
@@ -76000,7 +76486,8 @@
         "summary": "Update instance status",
         "tags": [
           "Instances"
-        ]
+        ],
+        "x-credential": "agent"
       }
     },
     "/api/instances/windows-credential": {
@@ -76032,7 +76519,8 @@
         "summary": "Get Windows RDP credential status",
         "tags": [
           "Instances"
-        ]
+        ],
+        "x-credential": "agent"
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nWindows instance agent reports the local RDP credential to the platform for use by RDP clients.",
@@ -76072,7 +76560,8 @@
         "summary": "Report Windows RDP credential",
         "tags": [
           "Instances"
-        ]
+        ],
+        "x-credential": "agent"
       }
     },
     "/api/integrations/github/installations": {
@@ -76129,7 +76618,8 @@
         "summary": "Unlink GitHub account",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/integrations/github/oauth/authorize": {
@@ -76167,7 +76657,8 @@
         "tags": [
           "GitHub"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/integrations/github/oauth/callback": {
@@ -76404,7 +76895,8 @@
         "summary": "Connect GitHub with a personal access token",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/integrations/github/webhook": {
@@ -77753,7 +78245,7 @@
         ]
       },
       "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns a single marketplace item by slug, subject to privacy filtering.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns a single marketplace item by slug, subject to privacy filtering. Platform administrators can open any item, since they review the items they verify.",
         "operationId": "get-marketplace-item",
         "parameters": [
           {
@@ -80505,7 +80997,7 @@
         ]
       },
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a notification. A platform-admin user broadcasts to a target user, organization, or all users.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a notification. A platform-admin user broadcasts to a target user, organization, or all users. A cluster's or instance's agent, with the credential the platform issued it, notifies the user who owns it.",
         "operationId": "create-notification",
         "requestBody": {
           "content": {
@@ -80833,7 +81325,8 @@
         "summary": "Get OIDC configuration",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/oidc/authorize": {
@@ -81008,7 +81501,8 @@
         "summary": "OIDC authorization endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nAccepts the authorization request parameters as an `application/x-www-form-urlencoded` body and answers 303 See Other to the GET endpoint with the same parameters, where the request is validated. The browser only sends the platform session cookie on that top-level GET.",
@@ -81017,9 +81511,67 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
+                "properties": {
+                  "client_id": {
+                    "description": "The client ID of the application requesting authorization",
+                    "type": "string"
+                  },
+                  "code_challenge": {
+                    "description": "PKCE challenge (RFC 7636); required for SPA and native applications",
+                    "type": "string"
+                  },
+                  "code_challenge_method": {
+                    "description": "Must be S256",
+                    "type": "string"
+                  },
+                  "id_token_hint": {
+                    "description": "An ID token this provider issued to the application; the request fails with login_required unless its user is the one signed in",
+                    "type": "string"
+                  },
+                  "max_age": {
+                    "description": "Maximum age in seconds of the user's authentication",
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "description": "Value bound into the ID token to detect replay",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "Space-delimited list of login, consent, and select_account, or none alone; select_account asks the user to sign in again",
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "description": "Where to send the authorization code; must match a registered value",
+                    "type": "string"
+                  },
+                  "resource": {
+                    "description": "Resource indicator (RFC 8707): https://\u003cplatform host\u003e for the platform API, or https://\u003cplatform host\u003e/tandem for Tandem. A grant is for each resource its delegated scopes act on whether or not the request names it, and naming some keeps it to those; naming one its scopes don't act on is invalid_target. A grant with no delegated scope ignores it unless it names Tandem.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "response_mode": {
+                    "description": "Must be query, the default",
+                    "type": "string"
+                  },
+                  "response_type": {
+                    "description": "Must be code",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "Space-delimited scopes; must include openid",
+                    "type": "string"
+                  },
+                  "state": {
+                    "description": "Opaque value returned unchanged to the application",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               }
             }
           },
@@ -81050,7 +81602,8 @@
         "summary": "OIDC authorization endpoint (form post)",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/oidc/authorize/resume": {
@@ -81087,7 +81640,8 @@
         "summary": "Resume an OIDC authorization request",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/oidc/connected-apps": {
@@ -81119,7 +81673,8 @@
         "summary": "List connected applications",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/oidc/connected-apps/{clientId}": {
@@ -81156,7 +81711,8 @@
         "summary": "Disconnect an application",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/oidc/connected-apps/{clientId}/devices/{deviceId}": {
@@ -81203,12 +81759,13 @@
         "summary": "Sign a device out of the pw CLI or the ACTIVATE mobile app, or revoke a workload",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/oidc/consent": {
       "get": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nDescribes the authorization request waiting on the user's decision, for the consent screen to render.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nDescribes the authorization request waiting on the user's decision, for the consent screen to render.",
         "operationId": "get-oidc-consent",
         "responses": {
           "200": {
@@ -81235,10 +81792,12 @@
         "summary": "Get the pending consent request",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       },
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nApproves or denies the pending authorization request and returns where to send the browser.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nApproves or denies the pending authorization request and returns where to send the browser.",
         "operationId": "post-oidc-consent",
         "requestBody": {
           "content": {
@@ -81282,12 +81841,14 @@
         "summary": "Decide a pending consent request",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/oidc/device/decision": {
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nApproves or denies the pw CLI sign-in a user code belongs to. An approval signs the device in as the calling user when it next polls, or, for a `pw agent connect` request, lets it collect a bootstrap token for the caller's own PW CLI cluster. Only a browser session can call this.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nApproves or denies the pw CLI sign-in a user code belongs to. An approval signs the device in as the calling user when it next polls, or, for a `pw agent connect` request, lets it collect a bootstrap token for the caller's own PW CLI cluster.",
         "operationId": "decide-oidc-device-request",
         "requestBody": {
           "content": {
@@ -81324,12 +81885,14 @@
         "summary": "Approve or deny a pw CLI device sign-in",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/oidc/device/lookup": {
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nChecks that a user code belongs to a pending pw CLI sign-in and names the application asking, so the user can confirm it before approving. For a `pw agent connect` request, `agentEnrollment` names the cluster and host, and the call fails unless the cluster is the caller's own PW CLI cluster. The code is sent in the body so it stays out of URLs and logs. Only a browser session can call this, and failed codes are rate limited.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nChecks that a user code belongs to a pending pw CLI sign-in and names the application asking, so the user can confirm it before approving. For a `pw agent connect` request, `agentEnrollment` names the cluster and host, and the call fails unless the cluster is the caller's own PW CLI cluster. The code is sent in the body so it stays out of URLs and logs. Failed codes are rate limited.",
         "operationId": "lookup-oidc-device-request",
         "requestBody": {
           "content": {
@@ -81366,7 +81929,9 @@
         "summary": "Describe a pw CLI device sign-in",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/oidc/device_authorization": {
@@ -81377,9 +81942,28 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
+                "properties": {
+                  "authorization_details": {
+                    "description": "For agent_enrollment: a JSON array holding one pw_agent_enrollment object (RFC 9396)",
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "description": "The client ID of the pw CLI",
+                    "type": "string"
+                  },
+                  "device_name": {
+                    "description": "The name of the host signing in",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "Space-delimited scopes, or agent_enrollment alone to enroll a cluster's agent",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "client_id"
+                ],
+                "type": "object"
               }
             }
           }
@@ -81425,7 +82009,8 @@
         "summary": "OAuth device authorization endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "client"
       }
     },
     "/api/oidc/end_session": {
@@ -81504,7 +82089,8 @@
         "summary": "OIDC end session endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nAccepts the RP-Initiated Logout parameters as an `application/x-www-form-urlencoded` body and answers 303 See Other to the GET endpoint with the same parameters, where the request is validated and the session ended. The browser only sends the platform session cookie on that top-level GET.",
@@ -81513,9 +82099,25 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
+                "properties": {
+                  "client_id": {
+                    "description": "Client ID of the application; must match the hint when both are sent",
+                    "type": "string"
+                  },
+                  "id_token_hint": {
+                    "description": "The ID token previously issued to the application, identifying the client and user this request speaks for",
+                    "type": "string"
+                  },
+                  "post_logout_redirect_uri": {
+                    "description": "Where to send the browser afterwards; must match a registered post-logout value",
+                    "type": "string"
+                  },
+                  "state": {
+                    "description": "Opaque value returned unchanged to the application",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               }
             }
           },
@@ -81546,7 +82148,8 @@
         "summary": "OIDC end session endpoint (form post)",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/oidc/introspect": {
@@ -81557,9 +82160,32 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
+                "properties": {
+                  "client_assertion": {
+                    "description": "For a registered client: the JWT it signs to authenticate (RFC 7523)",
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "description": "For a registered client: urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "description": "The client ID of the application. A confidential client may authenticate with HTTP Basic instead.",
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "description": "The client secret of a confidential client that doesn't use HTTP Basic",
+                    "type": "string"
+                  },
+                  "token": {
+                    "description": "The access or refresh token",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "type": "object"
               }
             }
           }
@@ -81605,7 +82231,8 @@
         "summary": "OAuth token introspection endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "client"
       }
     },
     "/api/oidc/register": {
@@ -81671,7 +82298,8 @@
         "summary": "OAuth dynamic client registration endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "registration-token"
       }
     },
     "/api/oidc/register/{clientId}": {
@@ -81740,7 +82368,8 @@
         "summary": "Delete a dynamically registered OAuth client",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "registration-token"
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the client's current registration (RFC 7592 section 2.1). Authenticate with the client's registration access token as a Bearer credential. Each successful request returns a new registration access token and retires the one presented, so store the new one before making another request. An unknown or retired token gets `invalid_token` with status 401, and a token for a different client gets `insufficient_scope` with status 403. Presenting a retired token also deregisters the client, since a client that stores each new token never presents an old one.",
@@ -81807,7 +82436,8 @@
         "summary": "Read a dynamically registered OAuth client",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "registration-token"
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReplaces the client's metadata (RFC 7592 section 2.2); this is how the client rotates its key, by sending a new `jwks`. Send every field as returned by the last response, with `client_id`, and leave out `registration_access_token`, `registration_client_uri` and `client_id_issued_at` or repeat their current values. Omitted fields are cleared. The same metadata rules as a workload's registration apply. A managed cluster node has no registration access token, so it never updates here. Authenticate with the client's registration access token as a Bearer credential. Each successful request returns a new registration access token and retires the one presented, so store the new one before making another request. An unknown or retired token gets `invalid_token` with status 401, and a token for a different client gets `insufficient_scope` with status 403. Presenting a retired token also deregisters the client, since a client that stores each new token never presents an old one.",
@@ -81883,7 +82513,8 @@
         "summary": "Update a dynamically registered OAuth client",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "registration-token"
       }
     },
     "/api/oidc/revoke": {
@@ -81894,9 +82525,32 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
+                "properties": {
+                  "client_assertion": {
+                    "description": "For a registered client: the JWT it signs to authenticate (RFC 7523)",
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "description": "For a registered client: urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "description": "The client ID of the application. A confidential client may authenticate with HTTP Basic instead.",
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "description": "The client secret of a confidential client that doesn't use HTTP Basic",
+                    "type": "string"
+                  },
+                  "token": {
+                    "description": "The access or refresh token",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "type": "object"
               }
             }
           }
@@ -81947,7 +82601,8 @@
         "summary": "OAuth token revocation endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "client"
       }
     },
     "/api/oidc/scopes": {
@@ -82035,7 +82690,8 @@
         "summary": "Get OIDC sector_identifier_uri document",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/oidc/token": {
@@ -82046,9 +82702,89 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
+                "properties": {
+                  "audience": {
+                    "description": "For token exchange: the client ID of the application the token is for, in place of client_id. A registered client may only name the platform's own URL.",
+                    "type": "string"
+                  },
+                  "client_assertion": {
+                    "description": "For a registered client: the JWT it signs to authenticate (RFC 7523)",
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "description": "For a registered client: urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "description": "The client ID of the application. A confidential client may authenticate with HTTP Basic instead.",
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "description": "The client secret of a confidential client that doesn't use HTTP Basic",
+                    "type": "string"
+                  },
+                  "code": {
+                    "description": "For authorization_code: the authorization code",
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "description": "For authorization_code: the PKCE verifier (RFC 7636)",
+                    "type": "string"
+                  },
+                  "device_code": {
+                    "description": "For device_code: the code from the device authorization endpoint",
+                    "type": "string"
+                  },
+                  "device_name": {
+                    "description": "For authorization_code: the name of the device a native application runs on",
+                    "type": "string"
+                  },
+                  "grant_type": {
+                    "description": "What is redeemed for a token",
+                    "enum": [
+                      "authorization_code",
+                      "refresh_token",
+                      "urn:ietf:params:oauth:grant-type:device_code",
+                      "urn:ietf:params:oauth:grant-type:token-exchange"
+                    ],
+                    "examples": [
+                      "authorization_code"
+                    ],
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "description": "For authorization_code: the redirect URI the authorization request sent",
+                    "type": "string"
+                  },
+                  "refresh_token": {
+                    "description": "For refresh_token: the refresh token",
+                    "type": "string"
+                  },
+                  "requested_token_type": {
+                    "description": "For token exchange: urn:ietf:params:oauth:token-type:id_token, or urn:ietf:params:oauth:token-type:access_token for a registered client",
+                    "type": "string"
+                  },
+                  "resource": {
+                    "description": "Resource indicator (RFC 8707): which of the grant's resources the access token is for",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "Space-delimited scopes that narrow the grant, for refresh_token and token exchange",
+                    "type": "string"
+                  },
+                  "subject_token": {
+                    "description": "For token exchange: the token that identifies the user",
+                    "type": "string"
+                  },
+                  "subject_token_type": {
+                    "description": "For token exchange: urn:ietf:params:oauth:token-type:access_token, or urn:ietf:params:oauth:token-type:jwt for a registered client",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type"
+                ],
+                "type": "object"
               }
             }
           }
@@ -82099,7 +82835,8 @@
         "summary": "OIDC token endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "client"
       }
     },
     "/api/oidc/userinfo": {
@@ -82138,7 +82875,8 @@
         "summary": "OIDC userinfo endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "access-token"
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns the claims released by an application's access token. Authenticated with the opaque access token from the token endpoint, not a platform credential.",
@@ -82175,7 +82913,8 @@
         "summary": "OIDC userinfo endpoint",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "access-token"
       }
     },
     "/api/onboarding/recommended-resources": {
@@ -84039,7 +84778,8 @@
         "summary": "Get org AI usage breakdown",
         "tags": [
           "AI Gateway"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/ai-usage/over-time": {
@@ -84144,7 +84884,8 @@
         "summary": "Get org AI usage over time",
         "tags": [
           "AI Gateway"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/ai-usage/summary": {
@@ -84211,7 +84952,8 @@
         "summary": "Get org AI usage summary",
         "tags": [
           "AI Gateway"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/allocation-period-series": {
@@ -86182,7 +86924,8 @@
         "summary": "List organization auth methods",
         "tags": [
           "Auth Methods"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/organizations/{organization}/auth-methods/cac": {
@@ -86396,7 +87139,7 @@
         ]
       },
       "patch": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdate an LDAP auth method. Blank client key and service account password fields keep the stored values.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdate an LDAP auth method. Blank client key and service account password fields keep the stored values. While a platform administrator's account is linked to it, only a platform administrator can change its server, CA certificate, base DN, filter, unique identifier or the account it looks people up with, or turn off TLS.",
         "operationId": "update-organization-auth-method-ldap",
         "parameters": [
           {
@@ -86635,7 +87378,7 @@
         ]
       },
       "patch": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdate an OIDC auth method",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdate an OIDC auth method. While a platform administrator's account is linked to it, only a platform administrator can change its issuer, endpoints, client ID or external ID claim, remove openid from its scopes, or turn on skipping platform MFA verification.",
         "operationId": "update-organization-auth-method-oidc",
         "parameters": [
           {
@@ -89933,7 +90676,8 @@
         "summary": "Get Organization Domain Settings",
         "tags": [
           "Domains"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a platform-admin only route.\n\nSets the organization's platform origin and branded-login domains in the registry",
@@ -89988,7 +90732,8 @@
         "summary": "Update Organization Domain Settings",
         "tags": [
           "Domains"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/events": {
@@ -94672,7 +95417,7 @@
     },
     "/api/organizations/{organization}/kubernetes/{infraName}/namespaces/{namespace}/resourceType/{resourceType}": {
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a Kubernetes resource in the namespace from YAML data.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a Kubernetes resource in the namespace from YAML data. An API key or application needs full access for a secret.",
         "operationId": "create-kubernetes-resource",
         "parameters": [
           {
@@ -94788,7 +95533,7 @@
     },
     "/api/organizations/{organization}/kubernetes/{infraName}/namespaces/{namespace}/resourceType/{resourceType}/resourceName/{resourceName}": {
       "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nGets a specific Kubernetes resource (pvc, service, configmap, secret, deployment, statefulset, daemonset, job, cronjob, pod, replicaset) with YAML and JSON representations.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nGets a specific Kubernetes resource (pvc, service, configmap, secret, deployment, statefulset, daemonset, job, cronjob, pod, replicaset) with YAML and JSON representations. An API key or application needs full access for a secret.",
         "operationId": "get-kubernetes-resource",
         "parameters": [
           {
@@ -94902,7 +95647,7 @@
         ]
       },
       "patch": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdates a specific Kubernetes resource using YAML data.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdates a specific Kubernetes resource using YAML data. An API key or application needs full access for a secret.",
         "operationId": "patch-kubernetes-resource",
         "parameters": [
           {
@@ -95981,7 +96726,8 @@
         "summary": "Get organization login banner",
         "tags": [
           "Organization Theme"
-        ]
+        ],
+        "x-credential": "none"
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the login banner for the organization.",
@@ -96125,7 +96871,8 @@
         "summary": "Get organization logo",
         "tags": [
           "Organization Theme"
-        ]
+        ],
+        "x-credential": "none"
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the org's light logo from a blob already in the caller's thumbnail library. Preset URLs are rejected for logos.",
@@ -96334,7 +97081,8 @@
         "summary": "Get organization dark mode logo",
         "tags": [
           "Organization Theme"
-        ]
+        ],
+        "x-credential": "none"
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets the org's dark logo from a blob already in the caller's thumbnail library. Preset URLs are rejected for logos.",
@@ -97167,7 +97915,8 @@
         "summary": "Generate Node Token",
         "tags": [
           "Clusters"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/managed-clusters/{cluster}/node-tokens": {
@@ -97467,12 +98216,12 @@
             }
           },
           {
-            "description": "Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running on the node.",
+            "description": "Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while sessions are running on the node, or SSH shells or file transfers are open through it.",
             "explode": false,
             "in": "query",
             "name": "force",
             "schema": {
-              "description": "Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running on the node.",
+              "description": "Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while sessions are running on the node, or SSH shells or file transfers are open through it.",
               "type": "boolean"
             }
           }
@@ -100055,6 +100804,71 @@
         ]
       }
     },
+    "/api/organizations/{organization}/policies/issue-certificates": {
+      "post": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets whether the organization's users can get certificates from the platform's certificate server. A certificate is for the HPC account that has the user's platform username, so turning this on trusts everyone who manages the organization's users and sign-in methods. The lock-sign-in-methods policy must be on for the organization first, and certificates stop being issued whenever it is off. Not issued when unset, and no platform policy covers every organization. Only a platform administrator can set or delete this policy.",
+        "operationId": "set-organization-issue-certificates-policy",
+        "parameters": [
+          {
+            "description": "The name of the organization.",
+            "in": "path",
+            "name": "organization",
+            "required": true,
+            "schema": {
+              "description": "The name of the organization.",
+              "examples": [
+                "parallelworks"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Policy value",
+                "examples": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/BooleanPolicyOutput"
+                  },
+                  "description": "Map of boolean policies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set organization policy: issue-certificates",
+        "tags": [
+          "Policies"
+        ]
+      }
+    },
     "/api/organizations/{organization}/policies/lock-sign-in-methods": {
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets whether only platform administrators can add, change, delete or test the organization's sign-in methods, or change its disable-password-login policy. Unlocked when unset. Only a platform administrator can set or delete this policy.",
@@ -100895,7 +101709,7 @@
     },
     "/api/organizations/{organization}/reports/allocations/usage/by-period": {
       "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns what each allocation the caller may report on spent in each of its own allocation periods, or in the current month of one that repeats monthly. It includes the allocations below it in the same unit and live realtime estimates. Periods that haven't started, or have no spend, are left out.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nReturns what each allocation the caller may report on spent in each of its own allocation periods, or in the current month of one that repeats monthly. With a series, it reports per period of that series instead, counting the allocation's periods that start in each, with its budget there. It includes the allocations below it in the same unit and live realtime estimates. Periods that haven't started, or have no spend, are left out, unless the allocation budgets in them under a series.",
         "operationId": "get-allocations-usage-by-period",
         "parameters": [
           {
@@ -100908,6 +101722,16 @@
               "examples": [
                 "parallelworks"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Report per period of this series instead of per allocation's own period. A series period counts the allocation's windows that start in it, or the period itself for an allocation with none. A period budgeted in with windows starting outside the series is reported too, counting those windows.",
+            "explode": false,
+            "in": "query",
+            "name": "series",
+            "schema": {
+              "description": "Report per period of this series instead of per allocation's own period. A series period counts the allocation's windows that start in it, or the period itself for an allocation with none. A period budgeted in with windows starting outside the series is reported too, counting those windows.",
               "type": "string"
             }
           }
@@ -101856,7 +102680,8 @@
         "summary": "Unsubscribe from a saved cost report",
         "tags": [
           "Reports"
-        ]
+        ],
+        "x-credential": "platform"
       }
     },
     "/api/organizations/{organization}/reports/saved/{id}/usage": {
@@ -102577,7 +103402,9 @@
         "summary": "Create SCIM token",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/scim-tokens/{id}": {
@@ -102704,7 +103531,8 @@
         "summary": "SCIM list groups",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRead-only SCIM: writes are not supported.",
@@ -102737,7 +103565,8 @@
         "summary": "SCIM create group (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/scim/v2/Groups/{id}": {
@@ -102780,7 +103609,8 @@
         "summary": "SCIM delete group (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nFetch a single SCIM group by id.",
@@ -102838,7 +103668,8 @@
         "summary": "SCIM get group",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRead-only SCIM: writes are not supported.",
@@ -102879,7 +103710,8 @@
         "summary": "SCIM patch group (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRead-only SCIM: writes are not supported.",
@@ -102920,7 +103752,8 @@
         "summary": "SCIM replace group (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/scim/v2/ResourceTypes": {
@@ -102964,7 +103797,8 @@
         "summary": "SCIM ResourceTypes",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/scim/v2/Schemas": {
@@ -103008,7 +103842,8 @@
         "summary": "SCIM Schemas",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/scim/v2/ServiceProviderConfig": {
@@ -103052,7 +103887,8 @@
         "summary": "SCIM ServiceProviderConfig",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/scim/v2/Users": {
@@ -103148,7 +103984,8 @@
         "summary": "SCIM list users",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRead-only SCIM: writes are not supported.",
@@ -103181,7 +104018,8 @@
         "summary": "SCIM create user (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/scim/v2/Users/{id}": {
@@ -103224,7 +104062,8 @@
         "summary": "SCIM delete user (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nFetch a single SCIM user by id.",
@@ -103292,7 +104131,8 @@
         "summary": "SCIM get user",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRead-only SCIM: writes are not supported.",
@@ -103333,7 +104173,8 @@
         "summary": "SCIM patch user (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRead-only SCIM: writes are not supported.",
@@ -103374,7 +104215,8 @@
         "summary": "SCIM replace user (not supported)",
         "tags": [
           "SCIM"
-        ]
+        ],
+        "x-credential": "scim-token"
       }
     },
     "/api/organizations/{organization}/seats": {
@@ -103760,7 +104602,8 @@
         "summary": "Get current organization theme",
         "tags": [
           "Organization Theme"
-        ]
+        ],
+        "x-credential": "none"
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSets a theme for the organization.",
@@ -104874,7 +105717,7 @@
         ]
       },
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a new user in the organization.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates a new user in the organization, and emails them a link to choose their password when emailSignUpLink is set. Only a platform administrator can set the password. On a platform that issues certificates, only a platform administrator can create users.",
         "operationId": "create-organization-user",
         "parameters": [
           {
@@ -104976,7 +105819,8 @@
         "summary": "Remove user MFA settings",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}": {
@@ -105009,6 +105853,17 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "Whether to delete the home directory of the user's workspace. A kept home directory goes to the next user created with the same username. When shared storage holds the home directory of a Kubernetes workspace, only its workflow job files are deleted.",
+            "explode": false,
+            "in": "query",
+            "name": "deleteFiles",
+            "schema": {
+              "default": true,
+              "description": "Whether to delete the home directory of the user's workspace. A kept home directory goes to the next user created with the same username. When shared storage holds the home directory of a Kubernetes workspace, only its workflow job files are deleted.",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -105029,7 +105884,8 @@
         "summary": "Delete user",
         "tags": [
           "Users"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdates a user's profile details on behalf of an organization administrator. Changing the UID stops the user's workspace so it returns under the new UID, ending any running session; files the user already created stay owned by the old UID and need their ownership updated by hand, including on cloud clusters. Requires the org:users role.",
@@ -105630,7 +106486,8 @@
         "summary": "Reconnect Copilot provider",
         "tags": [
           "AI Providers"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/ai-providers/{name}/deployments": {
@@ -107454,12 +108311,12 @@
             }
           },
           {
-            "description": "Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running.",
+            "description": "Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs ACTIVATE may have started or sessions are running, or SSH shells or file transfers are open through it.",
             "explode": false,
             "in": "query",
             "name": "force",
             "schema": {
-              "description": "Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running.",
+              "description": "Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs ACTIVATE may have started or sessions are running, or SSH shells or file transfers are open through it.",
               "type": "boolean"
             }
           }
@@ -108669,7 +109526,7 @@
     },
     "/api/organizations/{organization}/users/{user}/clusters/{clusterName}/definition/problems": {
       "get": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nLists what keeps a cloud cluster's definition from starting, such as partitions with the same name, an instance type the organization doesn't allow, a group the owner isn't in, or a root disk smaller than its image, each with the fields to change. A definition saves with these, and a start is refused with the first. Existing clusters have none.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nLists what keeps a cloud cluster's definition from starting, such as partitions with the same name, an instance type the organization doesn't allow, a group the owner isn't in, or a root disk smaller than its image, each with the fields to change. A definition saves with these, and a start is refused with the first. For an existing cluster, lists the username, login nodes and jump node it can't connect with.",
         "operationId": "get-cluster-definition-problems",
         "parameters": [
           {
@@ -112064,7 +112921,8 @@
         "summary": "Connect to cluster (async)",
         "tags": [
           "Clusters"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/codex-device-authorizations": {
@@ -112134,7 +112992,8 @@
         "summary": "Start Codex subscription authorization",
         "tags": [
           "AI Providers"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/codex-device-authorizations/{authorizationId}": {
@@ -112204,7 +113063,8 @@
         "summary": "Complete Codex subscription authorization",
         "tags": [
           "AI Providers"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/complimentary": {
@@ -112692,7 +113552,8 @@
         "summary": "Delete user external authentication",
         "tags": [
           "Users"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCreates or replaces an external authentication identifier for a user, and emails the user when someone else does it. Only a platform administrator can do this for another user; doing it for yourself requires the org:users role.",
@@ -112763,7 +113624,8 @@
         "summary": "Set user external authentication",
         "tags": [
           "Users"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/gitlab-connections": {
@@ -112892,7 +113754,8 @@
         "summary": "Disconnect a GitLab account",
         "tags": [
           "GitLab"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/gitlab-connections/{server}/oauth/authorize": {
@@ -112967,7 +113830,8 @@
         "summary": "Connect a GitLab account",
         "tags": [
           "GitLab"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/gitlab-connections/{server}/projects": {
@@ -113134,7 +113998,8 @@
         "summary": "Connect a GitLab account with a personal access token",
         "tags": [
           "GitLab"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/google-bucket/{name}/cors-rules": {
@@ -115529,7 +116394,7 @@
     },
     "/api/organizations/{organization}/users/{user}/login-sessions": {
       "delete": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRevokes all login sessions for the specified user, except the session making the request, and revokes every workload acting for the user along with any enrollment token none has used yet. Only callable via browser session authentication.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nRevokes all login sessions for the specified user, except the session making the request, and revokes every workload acting for the user along with any enrollment token none has used yet.",
         "operationId": "revoke-user-login-sessions",
         "parameters": [
           {
@@ -115586,7 +116451,9 @@
         "summary": "Revoke user login sessions",
         "tags": [
           "Login Sessions"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nLists the active login sessions for the specified user. IP addresses are only included when listing your own sessions. Another user's list also includes each device they are signed in to the pw CLI or the ACTIVATE mobile app on, marked with `client: pw-cli` or `client: pw-mobile`, and each workload acting for them, marked with `client: pw-agent`; your own devices and workloads are listed under connected applications.",
@@ -115655,7 +116522,7 @@
     },
     "/api/organizations/{organization}/users/{user}/login-sessions/{id}": {
       "delete": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRevokes a single login session for the specified user. A pw CLI or mobile app device in another user's list is signed out along with every token issued to it, and a workload is revoked with its registration, its tokens, and everything it started that carries its delegation. Only callable via browser session authentication.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nRevokes a single login session for the specified user. A pw CLI or mobile app device in another user's list is signed out along with every token issued to it, and a workload is revoked with its registration, its tokens, and everything it started that carries its delegation.",
         "operationId": "revoke-user-login-session",
         "parameters": [
           {
@@ -115713,7 +116580,9 @@
         "summary": "Revoke a user login session",
         "tags": [
           "Login Sessions"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/mlworkspaces": {
@@ -116374,7 +117243,8 @@
         "summary": "Set a user's password",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/password/reset-link": {
@@ -116427,7 +117297,8 @@
         "summary": "Send a user a password reset link",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/previews": {
@@ -119328,7 +120199,8 @@
         "summary": "Rotate a user's workspace SSH key",
         "tags": [
           "Users"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/ssh-private-keys": {
@@ -119462,7 +120334,8 @@
         "summary": "Create SSH Private Key",
         "tags": [
           "SSH Private Keys"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/organizations/{organization}/users/{user}/storage/{name}": {
@@ -122091,7 +122964,7 @@
     },
     "/api/organizations/{organization}/users/{user}/workspace-mounts": {
       "delete": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRemoves a workspace mount mapping for the specified user.",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nRemoves a workspace mount mapping for the specified user. Only that user, signed in as themselves, can remove a mount they added; anyone else who manages them can remove the others. Removing a path that isn't mounted does nothing.",
         "operationId": "remove-workspace-mount",
         "parameters": [
           {
@@ -123066,7 +123939,8 @@
         "summary": "Get machine image",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdates image properties such as published status or marks it as the latest image.",
@@ -123223,7 +124097,8 @@
         "summary": "Replace machine image",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/deployment": {
@@ -123262,7 +124137,8 @@
         "summary": "Get deployment identity",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/platform/domains": {
@@ -123300,7 +124176,8 @@
         "summary": "List Platform Domains",
         "tags": [
           "Domains"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a platform-admin only route.\n\nRegisters a domain in the platform domain registry, optionally with a TLS certificate served for it",
@@ -123340,7 +124217,8 @@
         "summary": "Register Platform Domain",
         "tags": [
           "Domains"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/domains/{id}": {
@@ -123377,7 +124255,8 @@
         "summary": "Delete Platform Domain",
         "tags": [
           "Domains"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a platform-admin only route.\n\nUpdates a registered domain: default flag, owning organization, or TLS certificate rotation",
@@ -123429,7 +124308,8 @@
         "summary": "Update Platform Domain",
         "tags": [
           "Domains"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall": {
@@ -123461,7 +124341,8 @@
         "summary": "Get Firewall Settings",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a platform-admin only route.\n\nChanges the firewall's mode, paranoia level or inbound anomaly threshold; every API server applies the change within seconds",
@@ -123501,7 +124382,8 @@
         "summary": "Update Firewall Settings",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/activity": {
@@ -123550,7 +124432,8 @@
         "summary": "Get Firewall Activity",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/blocked-ips": {
@@ -123588,7 +124471,8 @@
         "summary": "List Firewall Blocked IPs",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a platform-admin only route.\n\nBlocks every request from an address or range, on every route, until the block expires or is deleted",
@@ -123628,7 +124512,8 @@
         "summary": "Block an IP",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/blocked-ips/{id}": {
@@ -123665,7 +124550,8 @@
         "summary": "Unblock an IP",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/evaluate": {
@@ -123707,7 +124593,8 @@
         "summary": "Evaluate a Request",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/exclusions": {
@@ -123745,7 +124632,8 @@
         "summary": "List Firewall Exclusions",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a platform-admin only route.\n\nRemoves a CRS rule, or a tagged group of rules for one target, from a route, to stop a false positive",
@@ -123785,7 +124673,8 @@
         "summary": "Create Firewall Exclusion",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/exclusions/{id}": {
@@ -123822,7 +124711,8 @@
         "summary": "Delete Firewall Exclusion",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/rules": {
@@ -123860,7 +124750,8 @@
         "summary": "List Firewall Rules",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a platform-admin only route.\n\nAdds a rule that denies, or only logs, requests whose variables match, to answer an attack the shipped rules miss",
@@ -123900,7 +124791,8 @@
         "summary": "Create Firewall Rule",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/firewall/rules/{id}": {
@@ -123937,7 +124829,8 @@
         "summary": "Delete Firewall Rule",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a platform-admin only route.\n\nChanges a rule's action, status or note, such as moving it from log to deny once its matches look right",
@@ -123989,7 +124882,8 @@
         "summary": "Update Firewall Rule",
         "tags": [
           "Firewall"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/groups": {
@@ -124204,7 +125098,8 @@
         "summary": "Create machine image",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/github": {
@@ -124229,7 +125124,8 @@
         "summary": "Remove GitHub App configuration",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns the platform-level GitHub App configuration.",
@@ -124259,7 +125155,8 @@
         "summary": "Get GitHub App configuration",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nCreates or updates the platform-level GitHub App configuration.",
@@ -124299,7 +125196,8 @@
         "summary": "Configure GitHub App",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/github/manifest": {
@@ -124348,7 +125246,8 @@
         "summary": "Start creating the GitHub App",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/github/manifest/callback": {
@@ -124408,7 +125307,8 @@
         "tags": [
           "GitHub"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/github/organizations/{organization}": {
@@ -124453,7 +125353,8 @@
         "summary": "Look up a GitHub organization",
         "tags": [
           "GitHub"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/health-monitoring": {
@@ -124485,7 +125386,8 @@
         "summary": "Get health monitoring settings",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nUpdates the health monitoring reporting configuration.",
@@ -124525,7 +125427,8 @@
         "summary": "Update health monitoring settings",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/sentry": {
@@ -124557,7 +125460,8 @@
         "summary": "Get Sentry settings",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nUpdates Sentry error tracking configuration.",
@@ -124597,7 +125501,8 @@
         "summary": "Update Sentry settings",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/slack": {
@@ -124622,7 +125527,8 @@
         "summary": "Remove Slack integration configuration",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns whether a Slack incoming webhook is configured. The webhook URL itself is never returned.",
@@ -124652,7 +125558,8 @@
         "summary": "Get Slack integration configuration",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nStores the Slack incoming webhook URL used for health monitoring alerts.",
@@ -124692,7 +125599,8 @@
         "summary": "Update Slack integration configuration",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/slack/test": {
@@ -124717,7 +125625,8 @@
         "summary": "Send a Slack test message",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/smtp": {
@@ -124742,7 +125651,8 @@
         "summary": "Remove SMTP integration configuration",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns the SMTP server the platform sends email through. The password is never returned.",
@@ -124772,7 +125682,8 @@
         "summary": "Get SMTP integration configuration",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nSaves the SMTP server the platform sends all email through, such as password resets, notifications and reports.",
@@ -124812,7 +125723,8 @@
         "summary": "Update SMTP integration configuration",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/integrations/smtp/test": {
@@ -124837,7 +125749,8 @@
         "summary": "Send an SMTP test email",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/keys": {
@@ -124877,12 +125790,13 @@
         "summary": "List JWKs",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/platform/license": {
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSet platform license.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nSet platform license. While the platform has no usable license, this takes no sign-in.",
         "operationId": "set-platform-license",
         "requestBody": {
           "content": {
@@ -124912,7 +125826,9 @@
         "summary": "Set platform license",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/maintenance": {
@@ -124944,7 +125860,8 @@
         "summary": "End platform maintenance",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nReturns whether the platform is locked for maintenance, the message and expected end users see, and how many people a lock turns away.",
@@ -124974,7 +125891,8 @@
         "summary": "Get platform maintenance",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nLocks the platform for maintenance, or changes the message and expected end of the lock already on. Until maintenance ends, only platform administrators can sign in or use the platform, and everyone else's open terminals, sessions and tunnels are closed. Running clusters and workflow runs keep going.",
@@ -125014,7 +125932,8 @@
         "summary": "Lock the platform for maintenance",
         "tags": [
           "Maintenance"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/policies": {
@@ -126518,7 +127437,8 @@
         "summary": "Complete initial platform setup",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/platform/webhooks": {
@@ -126556,7 +127476,8 @@
         "summary": "List Platform Webhooks",
         "tags": [
           "Webhooks"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nCreate a new platform-level webhook.",
@@ -126596,7 +127517,8 @@
         "summary": "Create Platform Webhook",
         "tags": [
           "Webhooks"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/webhooks/{webhook}": {
@@ -126633,7 +127555,8 @@
         "summary": "Delete Platform Webhook",
         "tags": [
           "Webhooks"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "patch": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nToggle the enabled status of a platform webhook.",
@@ -126685,7 +127608,8 @@
         "summary": "Toggle Platform Webhook",
         "tags": [
           "Webhooks"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/platform/workspace-defaults": {
@@ -126757,7 +127681,8 @@
         "summary": "Update workspace defaults",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/previews": {
@@ -127025,7 +127950,7 @@
     },
     "/api/provisionstatus/{infraId}": {
       "patch": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdate the status of a provision step. Use 'instance' as infraId to update the current instance from JWT.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nUpdate the status of a provision step. Use 'instance' as infraId to update the current instance, with the credential the platform issued its agent.",
         "operationId": "patch-provision-status",
         "parameters": [
           {
@@ -127078,7 +128003,7 @@
         ]
       },
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nAdd a new provision status step for infrastructure. Use 'instance' as infraId to update the current instance from JWT.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nAdd a new provision status step for infrastructure. Use 'instance' as infraId to update the current instance, with the credential the platform issued its agent.",
         "operationId": "post-provision-status",
         "parameters": [
           {
@@ -128686,7 +129611,8 @@
         "summary": "Get platform settings",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/settings/accept-terms": {
@@ -128790,7 +129716,8 @@
         "summary": "Update admin platform settings",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/settings/admin/app-icon": {
@@ -128822,7 +129749,8 @@
         "summary": "Remove the app icon",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "put": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nSets the icon of the installed app. PNG, JPEG, GIF or WebP, at least 192x192 pixels.",
@@ -128878,7 +129806,8 @@
         "summary": "Upload the app icon",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/settings/complete-onboarding": {
@@ -128910,6 +129839,50 @@
         "summary": "Complete onboarding",
         "tags": [
           "User Settings"
+        ]
+      }
+    },
+    "/api/settings/sign-up-links": {
+      "get": {
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nSays whether a new user can be emailed a link to choose their password, and why not. The platform must have email and the forgot password feature set up, and password login must be allowed. Only for those who can create the user: with an organization, requires the org:admin or org:users role on it, and without one, permission to create organizations.",
+        "operationId": "get-sign-up-link-availability",
+        "parameters": [
+          {
+            "description": "The organization the new users would join. Leave it out for an organization that doesn't exist yet.",
+            "explode": false,
+            "in": "query",
+            "name": "organization",
+            "schema": {
+              "description": "The organization the new users would join. Leave it out for an organization that doesn't exist yet.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignUpLinkReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check whether sign-up links can be emailed",
+        "tags": [
+          "Users"
         ]
       }
     },
@@ -129075,7 +130048,8 @@
         "summary": "Rotate your workspace SSH key",
         "tags": [
           "User Settings"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/ssh-private-keys": {
@@ -129150,7 +130124,8 @@
         "summary": "Delete SSH Private Key",
         "tags": [
           "SSH Private Keys"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/ssh-public-keys": {
@@ -129228,7 +130203,8 @@
         "summary": "Add an SSH public key",
         "tags": [
           "User Settings"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/ssh-public-keys/{id}": {
@@ -129265,7 +130241,8 @@
         "summary": "Delete an SSH public key",
         "tags": [
           "User Settings"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/ssh/host-keys": {
@@ -129365,7 +130342,7 @@
     },
     "/api/sso/impersonate": {
       "delete": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nCancels the current impersonation session and returns to the original admin user.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nCancels the current impersonation session and returns to the original admin user.",
         "operationId": "delete-impersonate",
         "responses": {
           "204": {
@@ -129385,10 +130362,12 @@
         "summary": "Cancel impersonation",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       },
       "post": {
-        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\nAllows a platform administrator to impersonate another user. The admin's session will be updated to act as the target user.",
+        "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\n\u003e This is a platform-admin only route.\n\n\u003e This route requires browser session authentication and cannot be accessed via API keys.\n\nAllows a platform administrator to impersonate another user. The admin's session will be updated to act as the target user.",
         "operationId": "post-impersonate",
         "requestBody": {
           "content": {
@@ -129418,7 +130397,9 @@
         "summary": "Impersonate a user",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "browser-session",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/ldap/callback": {
@@ -129458,7 +130439,8 @@
         "summary": "LDAP signup callback",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/sso/ldap/login": {
@@ -129508,7 +130490,8 @@
         "summary": "LDAP login",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/sso/ldap/signup": {
@@ -129543,7 +130526,8 @@
         "summary": "LDAP signup",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/sso/logout": {
@@ -129582,7 +130566,8 @@
         "summary": "Logout",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/sso/mfa": {
@@ -129617,7 +130602,8 @@
         "summary": "Delete MFA method",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "get": {
         "description": "\u003e This is a system-level route, so the response will be independent of the currently authenticated user.\n\nRetrieve current MFA settings for the authenticated user.",
@@ -129647,7 +130633,9 @@
         "summary": "Get MFA settings",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/mfa/login": {
@@ -129697,7 +130685,8 @@
         "summary": "MFA login",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "pending-sign-in"
       }
     },
     "/api/sso/mfa/otp": {
@@ -129736,7 +130725,9 @@
         "summary": "Add MFA method: OTP",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/mfa/otp/verify": {
@@ -129793,7 +130784,9 @@
         "summary": "Verify OTP code",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/mfa/webauthn": {
@@ -129825,7 +130818,9 @@
         "summary": "Add MFA method: WebAuthn security key",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/mfa/webauthn/authenticate": {
@@ -129857,7 +130852,9 @@
         "summary": "Get WebAuthn authentication options",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/mfa/webauthn/verify": {
@@ -129906,7 +130903,9 @@
         "summary": "Verify WebAuthn registration",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "platform",
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/password": {
@@ -129956,7 +130955,8 @@
         "summary": "Change password",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/sso/password/login": {
@@ -130006,7 +131006,8 @@
         "summary": "Password login",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/sso/password/reset": {
@@ -130041,7 +131042,8 @@
         "summary": "Request password reset email",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/sso/password/reset/verify": {
@@ -130091,7 +131093,8 @@
         "summary": "Verify password reset token",
         "tags": [
           "Authentication"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/storage": {
@@ -130394,7 +131397,8 @@
         "summary": "Get all user workspaces",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/user-workspaces/scale-down": {
@@ -130419,7 +131423,8 @@
         "summary": "Scale down user workspaces",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/user/changelog-seen": {
@@ -131395,16 +132400,32 @@
             }
           },
           {
-            "description": "Number of days to look back",
+            "description": "Number of days to look back. Ignored when year is given.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 365,
-              "description": "Number of days to look back",
+              "description": "Number of days to look back. Ignored when year is given.",
               "format": "int64",
               "maximum": 365,
               "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Calendar year (UTC) to return instead of the most recent days",
+            "explode": false,
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "description": "Calendar year (UTC) to return instead of the most recent days",
+              "examples": [
+                2026
+              ],
+              "format": "int64",
+              "maximum": 9999,
+              "minimum": 2000,
               "type": "integer"
             }
           }
@@ -131533,7 +132554,8 @@
         "summary": "Get user SSH public keys",
         "tags": [
           "User Settings"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/api/v2/auth/session": {
@@ -131609,7 +132631,8 @@
         "tags": [
           "User Settings"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "x-requires-own-sign-in": true
       }
     },
     "/api/v2/users/{username}/sshpublickeys": {
@@ -131707,7 +132730,8 @@
         "summary": "Get Workflow Approval",
         "tags": [
           "Workflow Runs"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       },
       "post": {
         "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nApproves the variables and permissions an application's run of a workflow needs, so the application's next run of it starts.",
@@ -131740,7 +132764,8 @@
         "summary": "Approve Workflow",
         "tags": [
           "Workflow Runs"
-        ]
+        ],
+        "x-requires-own-sign-in": true
       }
     },
     "/api/workflow-permissions": {
@@ -132011,7 +133036,7 @@
         ]
       },
       "post": {
-        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nCreates and runs a workflow. Accepts exactly one of: workflow (saved workflow name), yaml (inline YAML content), or marketplace (marketplace item slug).",
+        "description": "\u003e This is a user-centric route, so the response will always be in the context of the currently authenticated user.\n\nCreates and runs a workflow. Accepts exactly one of: workflow (saved workflow name), yaml (inline YAML content), marketplace (marketplace item slug), or repository (a repository's workflow.yaml). An API key or application needs full access to run yaml or a repository.",
         "operationId": "create-workflow-run",
         "requestBody": {
           "content": {
@@ -133843,7 +134868,8 @@
         "summary": "Check current service health",
         "tags": [
           "Platform"
-        ]
+        ],
+        "x-credential": "none"
       }
     },
     "/workflow.schema.json": {
@@ -133883,7 +134909,8 @@
         "summary": "Get Workflow Schema",
         "tags": [
           "Workflows"
-        ]
+        ],
+        "x-credential": "none"
       }
     }
   },

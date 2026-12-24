@@ -9,14 +9,25 @@ import (
 )
 
 // PageIterator provides iteration over paginated API results.
-type PageIterator[T any] struct {
+//
+// It is an interface because Go would compile a struct's methods again in every
+// package that imports this one, whether or not it pages through anything.
+type PageIterator[T any] interface {
+	// Next fetches the next page of results. Returns nil, nil when no more pages.
+	Next() ([]T, error)
+	// All fetches all remaining pages and returns all items.
+	All() ([]T, error)
+	// ForEach calls fn for each item across all pages. Stops on first error from fn.
+	ForEach(fn func(T) error) error
+}
+
+type pageIterator[T any] struct {
 	fetch      func(cursor string) ([]T, string, error)
 	nextCursor string
 	done       bool
 }
 
-// Next fetches the next page of results. Returns nil, nil when no more pages.
-func (it *PageIterator[T]) Next() ([]T, error) {
+func (it *pageIterator[T]) Next() ([]T, error) {
 	if it.done {
 		return nil, nil
 	}
@@ -34,8 +45,7 @@ func (it *PageIterator[T]) Next() ([]T, error) {
 	return items, nil
 }
 
-// All fetches all remaining pages and returns all items.
-func (it *PageIterator[T]) All() ([]T, error) {
+func (it *pageIterator[T]) All() ([]T, error) {
 	var all []T
 	for {
 		items, err := it.Next()
@@ -50,8 +60,7 @@ func (it *PageIterator[T]) All() ([]T, error) {
 	return all, nil
 }
 
-// ForEach calls fn for each item across all pages. Stops on first error from fn.
-func (it *PageIterator[T]) ForEach(fn func(T) error) error {
+func (it *pageIterator[T]) ForEach(fn func(T) error) error {
 	for {
 		items, err := it.Next()
 		if err != nil {
@@ -71,8 +80,8 @@ func (it *PageIterator[T]) ForEach(fn func(T) error) error {
 // ListFleetAgentsIter returns an iterator over paginated ListFleetAgents results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListFleetAgentsIter(ctx context.Context, opts ...ListFleetAgentsParams) *PageIterator[FleetAgent] {
-	return &PageIterator[FleetAgent]{
+func (c *Client) ListFleetAgentsIter(ctx context.Context, opts ...ListFleetAgentsParams) PageIterator[FleetAgent] {
+	return &pageIterator[FleetAgent]{
 		fetch: func(cursor string) ([]FleetAgent, string, error) {
 			p := ListFleetAgentsParams{}
 			if len(opts) > 0 {
@@ -111,8 +120,8 @@ func (c *Client) ListFleetAgentsIter(ctx context.Context, opts ...ListFleetAgent
 // GetPlatformAlertsIter returns an iterator over paginated GetPlatformAlerts results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetPlatformAlertsIter(ctx context.Context, opts ...GetPlatformAlertsParams) *PageIterator[Alert] {
-	return &PageIterator[Alert]{
+func (c *Client) GetPlatformAlertsIter(ctx context.Context, opts ...GetPlatformAlertsParams) PageIterator[Alert] {
+	return &pageIterator[Alert]{
 		fetch: func(cursor string) ([]Alert, string, error) {
 			p := GetPlatformAlertsParams{}
 			if len(opts) > 0 {
@@ -154,8 +163,8 @@ func (c *Client) GetPlatformAlertsIter(ctx context.Context, opts ...GetPlatformA
 // GetBackgroundJobLogsIter returns an iterator over paginated GetBackgroundJobLogs results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetBackgroundJobLogsIter(ctx context.Context, jobID string, opts ...GetBackgroundJobLogsParams) *PageIterator[BackgroundJobLogRun] {
-	return &PageIterator[BackgroundJobLogRun]{
+func (c *Client) GetBackgroundJobLogsIter(ctx context.Context, jobID string, opts ...GetBackgroundJobLogsParams) PageIterator[BackgroundJobLogRun] {
+	return &pageIterator[BackgroundJobLogRun]{
 		fetch: func(cursor string) ([]BackgroundJobLogRun, string, error) {
 			p := GetBackgroundJobLogsParams{}
 			if len(opts) > 0 {
@@ -194,8 +203,8 @@ func (c *Client) GetBackgroundJobLogsIter(ctx context.Context, jobID string, opt
 // StreamBackgroundJobLogsIter returns an iterator over paginated StreamBackgroundJobLogs results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) StreamBackgroundJobLogsIter(ctx context.Context, jobID string, opts ...StreamBackgroundJobLogsParams) *PageIterator[BackgroundJobLogRun] {
-	return &PageIterator[BackgroundJobLogRun]{
+func (c *Client) StreamBackgroundJobLogsIter(ctx context.Context, jobID string, opts ...StreamBackgroundJobLogsParams) PageIterator[BackgroundJobLogRun] {
+	return &pageIterator[BackgroundJobLogRun]{
 		fetch: func(cursor string) ([]BackgroundJobLogRun, string, error) {
 			p := StreamBackgroundJobLogsParams{}
 			if len(opts) > 0 {
@@ -234,8 +243,8 @@ func (c *Client) StreamBackgroundJobLogsIter(ctx context.Context, jobID string, 
 // ListBillingRunsIter returns an iterator over paginated ListBillingRuns results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListBillingRunsIter(ctx context.Context, opts ...ListBillingRunsParams) *PageIterator[BillingRun] {
-	return &PageIterator[BillingRun]{
+func (c *Client) ListBillingRunsIter(ctx context.Context, opts ...ListBillingRunsParams) PageIterator[BillingRun] {
+	return &pageIterator[BillingRun]{
 		fetch: func(cursor string) ([]BillingRun, string, error) {
 			p := ListBillingRunsParams{}
 			if len(opts) > 0 {
@@ -274,8 +283,8 @@ func (c *Client) ListBillingRunsIter(ctx context.Context, opts ...ListBillingRun
 // ListManagedSkusIter returns an iterator over paginated ListManagedSkus results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListManagedSkusIter(ctx context.Context, opts ...ListManagedSkusParams) *PageIterator[ManagedSku] {
-	return &PageIterator[ManagedSku]{
+func (c *Client) ListManagedSkusIter(ctx context.Context, opts ...ListManagedSkusParams) PageIterator[ManagedSku] {
+	return &pageIterator[ManagedSku]{
 		fetch: func(cursor string) ([]ManagedSku, string, error) {
 			p := ListManagedSkusParams{}
 			if len(opts) > 0 {
@@ -314,8 +323,8 @@ func (c *Client) ListManagedSkusIter(ctx context.Context, opts ...ListManagedSku
 // GetErrorLogsIter returns an iterator over paginated GetErrorLogs results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetErrorLogsIter(ctx context.Context, opts ...GetErrorLogsParams) *PageIterator[ErrorLogItem] {
-	return &PageIterator[ErrorLogItem]{
+func (c *Client) GetErrorLogsIter(ctx context.Context, opts ...GetErrorLogsParams) PageIterator[ErrorLogItem] {
+	return &pageIterator[ErrorLogItem]{
 		fetch: func(cursor string) ([]ErrorLogItem, string, error) {
 			p := GetErrorLogsParams{}
 			if len(opts) > 0 {
@@ -352,8 +361,8 @@ func (c *Client) GetErrorLogsIter(ctx context.Context, opts ...GetErrorLogsParam
 }
 
 // ListAdminEventsIter returns an iterator over paginated ListAdminEvents results.
-func (c *Client) ListAdminEventsIter(ctx context.Context, opts ...ListAdminEventsParams) *PageIterator[Event] {
-	return &PageIterator[Event]{
+func (c *Client) ListAdminEventsIter(ctx context.Context, opts ...ListAdminEventsParams) PageIterator[Event] {
+	return &pageIterator[Event]{
 		fetch: func(cursor string) ([]Event, string, error) {
 			p := ListAdminEventsParams{}
 			if len(opts) > 0 {
@@ -376,8 +385,8 @@ func (c *Client) ListAdminEventsIter(ctx context.Context, opts ...ListAdminEvent
 }
 
 // ListHavenAuditIter returns an iterator over paginated ListHavenAudit results.
-func (c *Client) ListHavenAuditIter(ctx context.Context, opts ...ListHavenAuditParams) *PageIterator[HavenAuditEvent] {
-	return &PageIterator[HavenAuditEvent]{
+func (c *Client) ListHavenAuditIter(ctx context.Context, opts ...ListHavenAuditParams) PageIterator[HavenAuditEvent] {
+	return &pageIterator[HavenAuditEvent]{
 		fetch: func(cursor string) ([]HavenAuditEvent, string, error) {
 			p := ListHavenAuditParams{}
 			if len(opts) > 0 {
@@ -400,8 +409,8 @@ func (c *Client) ListHavenAuditIter(ctx context.Context, opts ...ListHavenAuditP
 }
 
 // ListHavenIssuancesIter returns an iterator over paginated ListHavenIssuances results.
-func (c *Client) ListHavenIssuancesIter(ctx context.Context, opts ...ListHavenIssuancesParams) *PageIterator[HavenIssuance] {
-	return &PageIterator[HavenIssuance]{
+func (c *Client) ListHavenIssuancesIter(ctx context.Context, opts ...ListHavenIssuancesParams) PageIterator[HavenIssuance] {
+	return &pageIterator[HavenIssuance]{
 		fetch: func(cursor string) ([]HavenIssuance, string, error) {
 			p := ListHavenIssuancesParams{}
 			if len(opts) > 0 {
@@ -426,8 +435,8 @@ func (c *Client) ListHavenIssuancesIter(ctx context.Context, opts ...ListHavenIs
 // ListHavenCloudAccountsIter returns an iterator over paginated ListHavenCloudAccounts results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListHavenCloudAccountsIter(ctx context.Context, opts ...ListHavenCloudAccountsParams) *PageIterator[HavenCloudAccount] {
-	return &PageIterator[HavenCloudAccount]{
+func (c *Client) ListHavenCloudAccountsIter(ctx context.Context, opts ...ListHavenCloudAccountsParams) PageIterator[HavenCloudAccount] {
+	return &pageIterator[HavenCloudAccount]{
 		fetch: func(cursor string) ([]HavenCloudAccount, string, error) {
 			p := ListHavenCloudAccountsParams{}
 			if len(opts) > 0 {
@@ -466,8 +475,8 @@ func (c *Client) ListHavenCloudAccountsIter(ctx context.Context, opts ...ListHav
 // ListHavenMigrationItemsIter returns an iterator over paginated ListHavenMigrationItems results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListHavenMigrationItemsIter(ctx context.Context, opts ...ListHavenMigrationItemsParams) *PageIterator[HavenItem] {
-	return &PageIterator[HavenItem]{
+func (c *Client) ListHavenMigrationItemsIter(ctx context.Context, opts ...ListHavenMigrationItemsParams) PageIterator[HavenItem] {
+	return &pageIterator[HavenItem]{
 		fetch: func(cursor string) ([]HavenItem, string, error) {
 			p := ListHavenMigrationItemsParams{}
 			if len(opts) > 0 {
@@ -504,8 +513,8 @@ func (c *Client) ListHavenMigrationItemsIter(ctx context.Context, opts ...ListHa
 }
 
 // ListHavenNamespacesIter returns an iterator over paginated ListHavenNamespaces results.
-func (c *Client) ListHavenNamespacesIter(ctx context.Context, opts ...ListHavenNamespacesParams) *PageIterator[HavenNamespace] {
-	return &PageIterator[HavenNamespace]{
+func (c *Client) ListHavenNamespacesIter(ctx context.Context, opts ...ListHavenNamespacesParams) PageIterator[HavenNamespace] {
+	return &pageIterator[HavenNamespace]{
 		fetch: func(cursor string) ([]HavenNamespace, string, error) {
 			p := ListHavenNamespacesParams{}
 			if len(opts) > 0 {
@@ -528,8 +537,8 @@ func (c *Client) ListHavenNamespacesIter(ctx context.Context, opts ...ListHavenN
 }
 
 // ListHavenSecretActivityIter returns an iterator over paginated ListHavenSecretActivity results.
-func (c *Client) ListHavenSecretActivityIter(ctx context.Context, params ListHavenSecretActivityParams) *PageIterator[HavenAuditEvent] {
-	return &PageIterator[HavenAuditEvent]{
+func (c *Client) ListHavenSecretActivityIter(ctx context.Context, params ListHavenSecretActivityParams) PageIterator[HavenAuditEvent] {
+	return &pageIterator[HavenAuditEvent]{
 		fetch: func(cursor string) ([]HavenAuditEvent, string, error) {
 			p := params
 			if cursor != "" {
@@ -549,8 +558,8 @@ func (c *Client) ListHavenSecretActivityIter(ctx context.Context, params ListHav
 }
 
 // ListHavenSecretsIter returns an iterator over paginated ListHavenSecrets results.
-func (c *Client) ListHavenSecretsIter(ctx context.Context, opts ...ListHavenSecretsParams) *PageIterator[HavenSecret] {
-	return &PageIterator[HavenSecret]{
+func (c *Client) ListHavenSecretsIter(ctx context.Context, opts ...ListHavenSecretsParams) PageIterator[HavenSecret] {
+	return &pageIterator[HavenSecret]{
 		fetch: func(cursor string) ([]HavenSecret, string, error) {
 			p := ListHavenSecretsParams{}
 			if len(opts) > 0 {
@@ -573,8 +582,8 @@ func (c *Client) ListHavenSecretsIter(ctx context.Context, opts ...ListHavenSecr
 }
 
 // ListHavenSecretFoldersIter returns an iterator over paginated ListHavenSecretFolders results.
-func (c *Client) ListHavenSecretFoldersIter(ctx context.Context, opts ...ListHavenSecretFoldersParams) *PageIterator[HavenFolder] {
-	return &PageIterator[HavenFolder]{
+func (c *Client) ListHavenSecretFoldersIter(ctx context.Context, opts ...ListHavenSecretFoldersParams) PageIterator[HavenFolder] {
+	return &pageIterator[HavenFolder]{
 		fetch: func(cursor string) ([]HavenFolder, string, error) {
 			p := ListHavenSecretFoldersParams{}
 			if len(opts) > 0 {
@@ -599,8 +608,8 @@ func (c *Client) ListHavenSecretFoldersIter(ctx context.Context, opts ...ListHav
 // GetPreviewUsersIter returns an iterator over paginated GetPreviewUsers results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetPreviewUsersIter(ctx context.Context, flag string, opts ...GetPreviewUsersParams) *PageIterator[PreviewUser] {
-	return &PageIterator[PreviewUser]{
+func (c *Client) GetPreviewUsersIter(ctx context.Context, flag string, opts ...GetPreviewUsersParams) PageIterator[PreviewUser] {
+	return &pageIterator[PreviewUser]{
 		fetch: func(cursor string) ([]PreviewUser, string, error) {
 			p := GetPreviewUsersParams{}
 			if len(opts) > 0 {
@@ -639,8 +648,8 @@ func (c *Client) GetPreviewUsersIter(ctx context.Context, flag string, opts ...G
 // GetPlatformReportsIter returns an iterator over paginated GetPlatformReports results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetPlatformReportsIter(ctx context.Context, opts ...GetPlatformReportsParams) *PageIterator[Report] {
-	return &PageIterator[Report]{
+func (c *Client) GetPlatformReportsIter(ctx context.Context, opts ...GetPlatformReportsParams) PageIterator[Report] {
+	return &pageIterator[Report]{
 		fetch: func(cursor string) ([]Report, string, error) {
 			p := GetPlatformReportsParams{}
 			if len(opts) > 0 {
@@ -682,8 +691,8 @@ func (c *Client) GetPlatformReportsIter(ctx context.Context, opts ...GetPlatform
 // ListResourcesIter returns an iterator over paginated ListResources results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListResourcesIter(ctx context.Context, opts ...ListResourcesParams) *PageIterator[Resource] {
-	return &PageIterator[Resource]{
+func (c *Client) ListResourcesIter(ctx context.Context, opts ...ListResourcesParams) PageIterator[Resource] {
+	return &pageIterator[Resource]{
 		fetch: func(cursor string) ([]Resource, string, error) {
 			p := ListResourcesParams{}
 			if len(opts) > 0 {
@@ -722,8 +731,8 @@ func (c *Client) ListResourcesIter(ctx context.Context, opts ...ListResourcesPar
 // ListResourceClustersIter returns an iterator over paginated ListResourceClusters results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListResourceClustersIter(ctx context.Context, opts ...ListResourceClustersParams) *PageIterator[Cluster] {
-	return &PageIterator[Cluster]{
+func (c *Client) ListResourceClustersIter(ctx context.Context, opts ...ListResourceClustersParams) PageIterator[Cluster] {
+	return &pageIterator[Cluster]{
 		fetch: func(cursor string) ([]Cluster, string, error) {
 			p := ListResourceClustersParams{}
 			if len(opts) > 0 {
@@ -760,8 +769,8 @@ func (c *Client) ListResourceClustersIter(ctx context.Context, opts ...ListResou
 }
 
 // ListUserAiChatAttachmentsIter returns an iterator over paginated ListUserAiChatAttachments results.
-func (c *Client) ListUserAiChatAttachmentsIter(ctx context.Context, opts ...ListUserAiChatAttachmentsParams) *PageIterator[AttachmentResponse] {
-	return &PageIterator[AttachmentResponse]{
+func (c *Client) ListUserAiChatAttachmentsIter(ctx context.Context, opts ...ListUserAiChatAttachmentsParams) PageIterator[AttachmentResponse] {
+	return &pageIterator[AttachmentResponse]{
 		fetch: func(cursor string) ([]AttachmentResponse, string, error) {
 			p := ListUserAiChatAttachmentsParams{}
 			if len(opts) > 0 {
@@ -786,8 +795,8 @@ func (c *Client) ListUserAiChatAttachmentsIter(ctx context.Context, opts ...List
 // ListAiChatConversationsIter returns an iterator over paginated ListAiChatConversations results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListAiChatConversationsIter(ctx context.Context, opts ...ListAiChatConversationsParams) *PageIterator[ConversationSummary] {
-	return &PageIterator[ConversationSummary]{
+func (c *Client) ListAiChatConversationsIter(ctx context.Context, opts ...ListAiChatConversationsParams) PageIterator[ConversationSummary] {
+	return &pageIterator[ConversationSummary]{
 		fetch: func(cursor string) ([]ConversationSummary, string, error) {
 			p := ListAiChatConversationsParams{}
 			if len(opts) > 0 {
@@ -824,8 +833,8 @@ func (c *Client) ListAiChatConversationsIter(ctx context.Context, opts ...ListAi
 }
 
 // ListAiChatAttachmentsIter returns an iterator over paginated ListAiChatAttachments results.
-func (c *Client) ListAiChatAttachmentsIter(ctx context.Context, conversationID string, opts ...ListAiChatAttachmentsParams) *PageIterator[AttachmentResponse] {
-	return &PageIterator[AttachmentResponse]{
+func (c *Client) ListAiChatAttachmentsIter(ctx context.Context, conversationID string, opts ...ListAiChatAttachmentsParams) PageIterator[AttachmentResponse] {
+	return &pageIterator[AttachmentResponse]{
 		fetch: func(cursor string) ([]AttachmentResponse, string, error) {
 			p := ListAiChatAttachmentsParams{}
 			if len(opts) > 0 {
@@ -850,8 +859,8 @@ func (c *Client) ListAiChatAttachmentsIter(ctx context.Context, conversationID s
 // ListUserAllocationsIter returns an iterator over paginated ListUserAllocations results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListUserAllocationsIter(ctx context.Context, opts ...ListUserAllocationsParams) *PageIterator[Allocation] {
-	return &PageIterator[Allocation]{
+func (c *Client) ListUserAllocationsIter(ctx context.Context, opts ...ListUserAllocationsParams) PageIterator[Allocation] {
+	return &pageIterator[Allocation]{
 		fetch: func(cursor string) ([]Allocation, string, error) {
 			p := ListUserAllocationsParams{}
 			if len(opts) > 0 {
@@ -891,8 +900,8 @@ func (c *Client) ListUserAllocationsIter(ctx context.Context, opts ...ListUserAl
 }
 
 // ListResourceEventsIter returns an iterator over paginated ListResourceEvents results.
-func (c *Client) ListResourceEventsIter(ctx context.Context, targetType string, targetID string, opts ...ListResourceEventsParams) *PageIterator[Event] {
-	return &PageIterator[Event]{
+func (c *Client) ListResourceEventsIter(ctx context.Context, targetType string, targetID string, opts ...ListResourceEventsParams) PageIterator[Event] {
+	return &pageIterator[Event]{
 		fetch: func(cursor string) ([]Event, string, error) {
 			p := ListResourceEventsParams{}
 			if len(opts) > 0 {
@@ -917,8 +926,8 @@ func (c *Client) ListResourceEventsIter(ctx context.Context, targetType string, 
 // GithubReposIter returns an iterator over paginated GithubRepos results.
 // It advances page one page at a time,
 // and stops on the first page that comes back empty.
-func (c *Client) GithubReposIter(ctx context.Context, params GithubReposParams) *PageIterator[RepoResponse] {
-	return &PageIterator[RepoResponse]{
+func (c *Client) GithubReposIter(ctx context.Context, params GithubReposParams) PageIterator[RepoResponse] {
+	return &pageIterator[RepoResponse]{
 		fetch: func(cursor string) ([]RepoResponse, string, error) {
 			p := params
 			// Where the iterator has reached rides in the cursor. The first page
@@ -954,8 +963,8 @@ func (c *Client) GithubReposIter(ctx context.Context, params GithubReposParams) 
 // GetNotificationsIter returns an iterator over paginated GetNotifications results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetNotificationsIter(ctx context.Context, opts ...GetNotificationsParams) *PageIterator[Notification] {
-	return &PageIterator[Notification]{
+func (c *Client) GetNotificationsIter(ctx context.Context, opts ...GetNotificationsParams) PageIterator[Notification] {
+	return &pageIterator[Notification]{
 		fetch: func(cursor string) ([]Notification, string, error) {
 			p := GetNotificationsParams{}
 			if len(opts) > 0 {
@@ -997,8 +1006,8 @@ func (c *Client) GetNotificationsIter(ctx context.Context, opts ...GetNotificati
 // GetOrganizationsIter returns an iterator over paginated GetOrganizations results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetOrganizationsIter(ctx context.Context, opts ...GetOrganizationsParams) *PageIterator[Organization] {
-	return &PageIterator[Organization]{
+func (c *Client) GetOrganizationsIter(ctx context.Context, opts ...GetOrganizationsParams) PageIterator[Organization] {
+	return &pageIterator[Organization]{
 		fetch: func(cursor string) ([]Organization, string, error) {
 			p := GetOrganizationsParams{}
 			if len(opts) > 0 {
@@ -1037,8 +1046,8 @@ func (c *Client) GetOrganizationsIter(ctx context.Context, opts ...GetOrganizati
 // ListOrgAllocationsIter returns an iterator over paginated ListOrgAllocations results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListOrgAllocationsIter(ctx context.Context, organization string, opts ...ListOrgAllocationsParams) *PageIterator[Allocation] {
-	return &PageIterator[Allocation]{
+func (c *Client) ListOrgAllocationsIter(ctx context.Context, organization string, opts ...ListOrgAllocationsParams) PageIterator[Allocation] {
+	return &pageIterator[Allocation]{
 		fetch: func(cursor string) ([]Allocation, string, error) {
 			p := ListOrgAllocationsParams{}
 			if len(opts) > 0 {
@@ -1080,8 +1089,8 @@ func (c *Client) ListOrgAllocationsIter(ctx context.Context, organization string
 // ListAllocationUsageEventsIter returns an iterator over paginated ListAllocationUsageEvents results.
 // It advances page one page at a time,
 // and stops on the first page that comes back empty.
-func (c *Client) ListAllocationUsageEventsIter(ctx context.Context, organization string, name string, opts ...ListAllocationUsageEventsParams) *PageIterator[RatedCostWithMetadata] {
-	return &PageIterator[RatedCostWithMetadata]{
+func (c *Client) ListAllocationUsageEventsIter(ctx context.Context, organization string, name string, opts ...ListAllocationUsageEventsParams) PageIterator[RatedCostWithMetadata] {
+	return &pageIterator[RatedCostWithMetadata]{
 		fetch: func(cursor string) ([]RatedCostWithMetadata, string, error) {
 			p := ListAllocationUsageEventsParams{}
 			if len(opts) > 0 {
@@ -1118,8 +1127,8 @@ func (c *Client) ListAllocationUsageEventsIter(ctx context.Context, organization
 }
 
 // ListOrganizationEventsIter returns an iterator over paginated ListOrganizationEvents results.
-func (c *Client) ListOrganizationEventsIter(ctx context.Context, organization string, opts ...ListOrganizationEventsParams) *PageIterator[Event] {
-	return &PageIterator[Event]{
+func (c *Client) ListOrganizationEventsIter(ctx context.Context, organization string, opts ...ListOrganizationEventsParams) PageIterator[Event] {
+	return &pageIterator[Event]{
 		fetch: func(cursor string) ([]Event, string, error) {
 			p := ListOrganizationEventsParams{}
 			if len(opts) > 0 {
@@ -1144,8 +1153,8 @@ func (c *Client) ListOrganizationEventsIter(ctx context.Context, organization st
 // GetOrganizationGroupsIter returns an iterator over paginated GetOrganizationGroups results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetOrganizationGroupsIter(ctx context.Context, organization string, opts ...GetOrganizationGroupsParams) *PageIterator[Group] {
-	return &PageIterator[Group]{
+func (c *Client) GetOrganizationGroupsIter(ctx context.Context, organization string, opts ...GetOrganizationGroupsParams) PageIterator[Group] {
+	return &pageIterator[Group]{
 		fetch: func(cursor string) ([]Group, string, error) {
 			p := GetOrganizationGroupsParams{}
 			if len(opts) > 0 {
@@ -1187,8 +1196,8 @@ func (c *Client) GetOrganizationGroupsIter(ctx context.Context, organization str
 // ListResourceGroupsIter returns an iterator over paginated ListResourceGroups results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListResourceGroupsIter(ctx context.Context, organization string, opts ...ListResourceGroupsParams) *PageIterator[ResourceGroup] {
-	return &PageIterator[ResourceGroup]{
+func (c *Client) ListResourceGroupsIter(ctx context.Context, organization string, opts ...ListResourceGroupsParams) PageIterator[ResourceGroup] {
+	return &pageIterator[ResourceGroup]{
 		fetch: func(cursor string) ([]ResourceGroup, string, error) {
 			p := ListResourceGroupsParams{}
 			if len(opts) > 0 {
@@ -1230,8 +1239,8 @@ func (c *Client) ListResourceGroupsIter(ctx context.Context, organization string
 // ListOrganizationUsersIter returns an iterator over paginated ListOrganizationUsers results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListOrganizationUsersIter(ctx context.Context, organization string, opts ...ListOrganizationUsersParams) *PageIterator[OrgUser] {
-	return &PageIterator[OrgUser]{
+func (c *Client) ListOrganizationUsersIter(ctx context.Context, organization string, opts ...ListOrganizationUsersParams) PageIterator[OrgUser] {
+	return &pageIterator[OrgUser]{
 		fetch: func(cursor string) ([]OrgUser, string, error) {
 			p := ListOrganizationUsersParams{}
 			if len(opts) > 0 {
@@ -1268,8 +1277,8 @@ func (c *Client) ListOrganizationUsersIter(ctx context.Context, organization str
 }
 
 // ListComputeFilesIter returns an iterator over paginated ListComputeFiles results.
-func (c *Client) ListComputeFilesIter(ctx context.Context, organization string, user string, targetID string, opts ...ListComputeFilesParams) *PageIterator[FileEntry] {
-	return &PageIterator[FileEntry]{
+func (c *Client) ListComputeFilesIter(ctx context.Context, organization string, user string, targetID string, opts ...ListComputeFilesParams) PageIterator[FileEntry] {
+	return &pageIterator[FileEntry]{
 		fetch: func(cursor string) ([]FileEntry, string, error) {
 			p := ListComputeFilesParams{}
 			if len(opts) > 0 {
@@ -1294,8 +1303,8 @@ func (c *Client) ListComputeFilesIter(ctx context.Context, organization string, 
 // ListWorkersIter returns an iterator over paginated ListWorkers results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListWorkersIter(ctx context.Context, organization string, user string, opts ...ListWorkersParams) *PageIterator[WorkerResponse] {
-	return &PageIterator[WorkerResponse]{
+func (c *Client) ListWorkersIter(ctx context.Context, organization string, user string, opts ...ListWorkersParams) PageIterator[WorkerResponse] {
+	return &pageIterator[WorkerResponse]{
 		fetch: func(cursor string) ([]WorkerResponse, string, error) {
 			p := ListWorkersParams{}
 			if len(opts) > 0 {
@@ -1337,8 +1346,8 @@ func (c *Client) ListWorkersIter(ctx context.Context, organization string, user 
 // GetAllPlatformGroupsIter returns an iterator over paginated GetAllPlatformGroups results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) GetAllPlatformGroupsIter(ctx context.Context, opts ...GetAllPlatformGroupsParams) *PageIterator[Group] {
-	return &PageIterator[Group]{
+func (c *Client) GetAllPlatformGroupsIter(ctx context.Context, opts ...GetAllPlatformGroupsParams) PageIterator[Group] {
+	return &pageIterator[Group]{
 		fetch: func(cursor string) ([]Group, string, error) {
 			p := GetAllPlatformGroupsParams{}
 			if len(opts) > 0 {
@@ -1380,8 +1389,8 @@ func (c *Client) GetAllPlatformGroupsIter(ctx context.Context, opts ...GetAllPla
 // ListUserResourceGroupsIter returns an iterator over paginated ListUserResourceGroups results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListUserResourceGroupsIter(ctx context.Context, opts ...ListUserResourceGroupsParams) *PageIterator[ResourceGroup] {
-	return &PageIterator[ResourceGroup]{
+func (c *Client) ListUserResourceGroupsIter(ctx context.Context, opts ...ListUserResourceGroupsParams) PageIterator[ResourceGroup] {
+	return &pageIterator[ResourceGroup]{
 		fetch: func(cursor string) ([]ResourceGroup, string, error) {
 			p := ListUserResourceGroupsParams{}
 			if len(opts) > 0 {
@@ -1421,8 +1430,8 @@ func (c *Client) ListUserResourceGroupsIter(ctx context.Context, opts ...ListUse
 }
 
 // ListUserThumbnailsIter returns an iterator over paginated ListUserThumbnails results.
-func (c *Client) ListUserThumbnailsIter(ctx context.Context, opts ...ListUserThumbnailsParams) *PageIterator[UserThumbnail] {
-	return &PageIterator[UserThumbnail]{
+func (c *Client) ListUserThumbnailsIter(ctx context.Context, opts ...ListUserThumbnailsParams) PageIterator[UserThumbnail] {
+	return &pageIterator[UserThumbnail]{
 		fetch: func(cursor string) ([]UserThumbnail, string, error) {
 			p := ListUserThumbnailsParams{}
 			if len(opts) > 0 {
@@ -1447,8 +1456,8 @@ func (c *Client) ListUserThumbnailsIter(ctx context.Context, opts ...ListUserThu
 // ListUsersIter returns an iterator over paginated ListUsers results.
 // It advances skip by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListUsersIter(ctx context.Context, opts ...ListUsersParams) *PageIterator[OrgUser] {
-	return &PageIterator[OrgUser]{
+func (c *Client) ListUsersIter(ctx context.Context, opts ...ListUsersParams) PageIterator[OrgUser] {
+	return &pageIterator[OrgUser]{
 		fetch: func(cursor string) ([]OrgUser, string, error) {
 			p := ListUsersParams{}
 			if len(opts) > 0 {
@@ -1487,8 +1496,8 @@ func (c *Client) ListUsersIter(ctx context.Context, opts ...ListUsersParams) *Pa
 // ListWorkflowRunsIter returns an iterator over paginated ListWorkflowRuns results.
 // It advances offset by the number of items each page returns,
 // and stops on the first page that comes back empty.
-func (c *Client) ListWorkflowRunsIter(ctx context.Context, opts ...ListWorkflowRunsParams) *PageIterator[WorkflowRunResponse] {
-	return &PageIterator[WorkflowRunResponse]{
+func (c *Client) ListWorkflowRunsIter(ctx context.Context, opts ...ListWorkflowRunsParams) PageIterator[WorkflowRunResponse] {
+	return &pageIterator[WorkflowRunResponse]{
 		fetch: func(cursor string) ([]WorkflowRunResponse, string, error) {
 			p := ListWorkflowRunsParams{}
 			if len(opts) > 0 {

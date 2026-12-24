@@ -141,7 +141,7 @@ func (c *Client) UpgradeFleetAgents(ctx context.Context, body *UpgradeFleetAgent
 type UpgradeFleetAgentParams struct {
 	// Node hostname, for a managed cluster node's agent.
 	Hostname *string `json:"hostname,omitempty"`
-	// Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.
+	// Update even when jobs or sessions are running or people are connected through the agent. Scheduler jobs and session processes keep running, but connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts. A job on a cluster whose compute nodes reach the platform through the agent can lose contact with the platform.
 	Force *bool `json:"force,omitempty"`
 }
 
@@ -2625,7 +2625,7 @@ func (c *Client) RunSpecificMongoMigration(ctx context.Context, id string) (*Mig
 //
 // > This is a platform-admin only route.
 //
-// Returns what the upgrader, a preview the chart's values turn on, last reported: the running version, the versions the platform would upgrade to, the latest upgrade and its outcome, and how upgrades are set. Without the upgrader, enabled is false.
+// Returns what the upgrader, which the chart installs unless its values turn it off, last reported: the running version, the versions the platform would upgrade to, the latest upgrade and its outcome, and how upgrades are set. Without the upgrader, enabled is false.
 func (c *Client) GetPlatformUpgrade(ctx context.Context) (*PlatformUpgradeStatus, error) {
 
 	path := "/api/admin/platform/upgrade"
@@ -4383,6 +4383,8 @@ func (c *Client) GetAuthSession(ctx context.Context) (*AuthSession, error) {
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
 // Returns when the current browser sign-in ends, and when it ends for inactivity under the browser-sign-in-idle-timeout policy. Reading it does not count as activity.
 func (c *Client) GetAuthSessionActivity(ctx context.Context) (*SessionDeadlines, error) {
 
@@ -4398,6 +4400,8 @@ func (c *Client) GetAuthSessionActivity(ctx context.Context) (*SessionDeadlines,
 // RecordAuthSessionActivity - Record sign-in activity
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// > This route requires browser session authentication and cannot be accessed via API keys.
 //
 // Records that the person behind the current browser sign-in is using it, which restarts the browser-sign-in-idle-timeout clock, and returns the new deadlines. Call it on clicks and key presses, not from background requests.
 func (c *Client) RecordAuthSessionActivity(ctx context.Context) (*SessionDeadlines, error) {
@@ -4482,7 +4486,9 @@ type GetAuthTokenParams struct {
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Generates a token for the authenticated user. The token can be used for API authentication.
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
+// Generates a token for the authenticated user. The token can be used for API authentication. The only API key it takes is the one the platform gives a workspace.
 //
 // This route is deprecated: sign in with `pw auth login` instead, and use an API key for automation.
 //
@@ -5410,6 +5416,25 @@ func (c *Client) ListAgentSessionCheckpoints(ctx context.Context, machine string
 	}
 
 	var result []RewindCheckpoint
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
+// PreviewAgentSessionRewind - Preview the files a rewind restores
+//
+// > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// Not available yet, so it always refuses. A rewind sent without a preview restores every file or is refused.
+func (c *Client) PreviewAgentSessionRewind(ctx context.Context, machine string, id string, checkpointID string) (*AgentRewindFiles, error) {
+
+	path := "/api/code/machines/{machine}/sessions/{id}/checkpoints/{checkpointId}/files"
+	path = pathReplace(path, "machine", "simple", false, machine)
+	path = pathReplace(path, "id", "simple", false, id)
+	path = pathReplace(path, "checkpointId", "simple", false, checkpointID)
+
+	var result AgentRewindFiles
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
 		return nil, parseErrorResponse(err)
 	}
@@ -8054,7 +8079,7 @@ func (c *Client) PublishGoogleSlurm(ctx context.Context, body PublishGoogleSlurm
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Returns a single marketplace item by slug, subject to privacy filtering.
+// Returns a single marketplace item by slug, subject to privacy filtering. Platform administrators can open any item, since they review the items they verify.
 func (c *Client) GetMarketplaceItem(ctx context.Context, slug string) (*MarketplaceItemBody, error) {
 
 	path := "/api/marketplace/items/{slug}"
@@ -9018,7 +9043,7 @@ func (c *Client) GetNotifications(ctx context.Context, opts ...GetNotificationsP
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Creates a notification. A platform-admin user broadcasts to a target user, organization, or all users.
+// Creates a notification. A platform-admin user broadcasts to a target user, organization, or all users. A cluster's or instance's agent, with the credential the platform issued it, notifies the user who owns it.
 func (c *Client) CreateNotification(ctx context.Context, body CreateNotificationBody) (*CreateNotificationResponseBody, error) {
 
 	path := "/api/notifications"
@@ -9289,7 +9314,7 @@ func (c *Client) GetOidcAuthorize(ctx context.Context, opts ...GetOidcAuthorizeP
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
 // Accepts the authorization request parameters as an `application/x-www-form-urlencoded` body and answers 303 See Other to the GET endpoint with the same parameters, where the request is validated. The browser only sends the platform session cookie on that top-level GET.
-func (c *Client) PostOidcAuthorize(ctx context.Context, body map[string]any) error {
+func (c *Client) PostOidcAuthorize(ctx context.Context, body PostOidcAuthorizeBody) error {
 
 	path := "/api/oidc/authorize"
 
@@ -9367,6 +9392,8 @@ func (c *Client) SignOutOidcConnectedDevice(ctx context.Context, clientID string
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
 // Describes the authorization request waiting on the user's decision, for the consent screen to render.
 func (c *Client) GetOidcConsent(ctx context.Context) (*PendingConsentOutputBody, error) {
 
@@ -9382,6 +9409,8 @@ func (c *Client) GetOidcConsent(ctx context.Context) (*PendingConsentOutputBody,
 // PostOidcConsent - Decide a pending consent request
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
+//
+// > This route requires browser session authentication and cannot be accessed via API keys.
 //
 // Approves or denies the pending authorization request and returns where to send the browser.
 func (c *Client) PostOidcConsent(ctx context.Context, body ConsentDecisionInputBody) (*ConsentDecisionOutputBody, error) {
@@ -9399,7 +9428,9 @@ func (c *Client) PostOidcConsent(ctx context.Context, body ConsentDecisionInputB
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Approves or denies the pw CLI sign-in a user code belongs to. An approval signs the device in as the calling user when it next polls, or, for a `pw agent connect` request, lets it collect a bootstrap token for the caller's own PW CLI cluster. Only a browser session can call this.
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
+// Approves or denies the pw CLI sign-in a user code belongs to. An approval signs the device in as the calling user when it next polls, or, for a `pw agent connect` request, lets it collect a bootstrap token for the caller's own PW CLI cluster.
 func (c *Client) DecideOidcDeviceRequest(ctx context.Context, body DecideDeviceRequestInputBody) (*DecideDeviceRequestOutputBody, error) {
 
 	path := "/api/oidc/device/decision"
@@ -9415,7 +9446,9 @@ func (c *Client) DecideOidcDeviceRequest(ctx context.Context, body DecideDeviceR
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Checks that a user code belongs to a pending pw CLI sign-in and names the application asking, so the user can confirm it before approving. For a `pw agent connect` request, `agentEnrollment` names the cluster and host, and the call fails unless the cluster is the caller's own PW CLI cluster. The code is sent in the body so it stays out of URLs and logs. Only a browser session can call this, and failed codes are rate limited.
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
+// Checks that a user code belongs to a pending pw CLI sign-in and names the application asking, so the user can confirm it before approving. For a `pw agent connect` request, `agentEnrollment` names the cluster and host, and the call fails unless the cluster is the caller's own PW CLI cluster. The code is sent in the body so it stays out of URLs and logs. Failed codes are rate limited.
 func (c *Client) LookupOidcDeviceRequest(ctx context.Context, body DeviceCodeBody) (*DeviceRequestBody, error) {
 
 	path := "/api/oidc/device/lookup"
@@ -9434,7 +9467,7 @@ func (c *Client) LookupOidcDeviceRequest(ctx context.Context, body DeviceCodeBod
 // Starts a pw CLI sign-in on a device without a usable browser (RFC 8628). The body is `application/x-www-form-urlencoded` with `client_id`, an optional `scope`, and an optional `device_name` naming the host. The response carries a `user_code` the user enters at `verification_uri` and a `device_code` the device polls the token endpoint with, using `grant_type=urn:ietf:params:oauth:grant-type:device_code`. Codes expire after 10 minutes and are single use.
 //
 // `pw agent connect` asks here for a cluster agent's bootstrap token instead of a sign-in: it sends `scope=agent_enrollment` alone and `authorization_details` (RFC 9396) holding one object, `{"type":"pw_agent_enrollment","cluster":"<cluster name>","host":"<host name>"}`. A malformed or unknown object is refused with `invalid_authorization_details`. Only the cluster's owner, signed in as themselves, can approve it. Once approved, the token endpoint answers with the single-use bootstrap token as `access_token`, `token_type=Bearer`, its `expires_in`, `scope=agent_enrollment` and the granted `authorization_details`, and no refresh token. The agent registers with it at the registration endpoint.
-func (c *Client) PostOidcDeviceAuthorization(ctx context.Context, body *map[string]any) (*DeviceAuthorizationBody, error) {
+func (c *Client) PostOidcDeviceAuthorization(ctx context.Context, body *PostOidcDeviceAuthorizationBody) (*DeviceAuthorizationBody, error) {
 
 	path := "/api/oidc/device_authorization"
 
@@ -9494,7 +9527,7 @@ func (c *Client) GetOidcEndSession(ctx context.Context, opts ...GetOidcEndSessio
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
 // Accepts the RP-Initiated Logout parameters as an `application/x-www-form-urlencoded` body and answers 303 See Other to the GET endpoint with the same parameters, where the request is validated and the session ended. The browser only sends the platform session cookie on that top-level GET.
-func (c *Client) PostOidcEndSession(ctx context.Context, body map[string]any) error {
+func (c *Client) PostOidcEndSession(ctx context.Context, body PostOidcEndSessionBody) error {
 
 	path := "/api/oidc/end_session"
 
@@ -9509,7 +9542,7 @@ func (c *Client) PostOidcEndSession(ctx context.Context, body map[string]any) er
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
 // Reports whether a token is live and the authorization it carries (RFC 7662). The body is `application/x-www-form-urlencoded` with `token`. Only a confidential client with its client secret, or a registered client with `private_key_jwt`, may call it, and only about tokens issued to it. A registered client's token reports `act`, the workload acting for the user.
-func (c *Client) PostOidcIntrospect(ctx context.Context, body *map[string]any) (*IntrospectBody, error) {
+func (c *Client) PostOidcIntrospect(ctx context.Context, body *PostOidcIntrospectBody) (*IntrospectBody, error) {
 
 	path := "/api/oidc/introspect"
 
@@ -9598,7 +9631,7 @@ func (c *Client) DeleteOauthClientRegistration(ctx context.Context, clientID str
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
 // Invalidates an access or refresh token the application holds (RFC 7009). The body is `application/x-www-form-urlencoded` with `token` and the same client authentication as the token endpoint. Revoking a refresh token also revokes every token issued from it.
-func (c *Client) PostOidcRevoke(ctx context.Context, body *map[string]any) (*TokenBody, error) {
+func (c *Client) PostOidcRevoke(ctx context.Context, body *PostOidcRevokeBody) (*TokenBody, error) {
 
 	path := "/api/oidc/revoke"
 
@@ -9657,7 +9690,7 @@ func (c *Client) GetOidcSectorIdentifier(ctx context.Context, authMethodID strin
 // A client registered at the registration endpoint authenticates with `private_key_jwt` (RFC 7523 section 2.2): send `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` JWT signed with ES256 by its registered key, with no other client credential. The JWT's `iss` and `sub` are the `client_id`, `aud` is the issuer identifier from the discovery document and nothing else, `exp` is at most 5 minutes away, and `jti` is unique, since each assertion is accepted once. A `client_id` sent beside it must match. Its key is accepted for 90 days from when it was registered or last replaced through the registration endpoint. A failed authentication is `invalid_client` with status 401.
 //
 // Such a client exchanges for a short-lived access token for the one user it was registered for (RFC 8693): send the token exchange grant with its client assertion, `subject_token` set to a second ES256 JWT it signs with the same key, with `iss` its `client_id`, `sub` `user:<username>`, the same `aud`, `exp` and single-use `jti` rules, and `subject_token_type=urn:ietf:params:oauth:token-type:jwt`. `requested_token_type` may be `urn:ietf:params:oauth:token-type:access_token`; `actor_token` and `scope` are refused, and `audience` or `resource` may only name the platform's own URL. The response carries the access token, `issued_token_type=urn:ietf:params:oauth:token-type:access_token`, `token_type=Bearer` and `expires_in`, and no refresh token: exchange again before it expires. A subject token that does not verify is `invalid_request`.
-func (c *Client) PostOidcToken(ctx context.Context, body *map[string]any) (*TokenBody, error) {
+func (c *Client) PostOidcToken(ctx context.Context, body *PostOidcTokenBody) (*TokenBody, error) {
 
 	path := "/api/oidc/token"
 
@@ -11175,7 +11208,7 @@ func (c *Client) GetOrganizationAuthMethodLdap(ctx context.Context, organization
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Update an LDAP auth method. Blank client key and service account password fields keep the stored values.
+// Update an LDAP auth method. Blank client key and service account password fields keep the stored values. While a platform administrator's account is linked to it, only a platform administrator can change its server, CA certificate, base DN, filter, unique identifier or the account it looks people up with, or turn off TLS.
 func (c *Client) UpdateOrganizationAuthMethodLdap(ctx context.Context, organization string, authName string, body Ldap) (*Ldap, error) {
 
 	path := "/api/organizations/{organization}/auth-methods/ldap/{authName}"
@@ -11245,7 +11278,7 @@ func (c *Client) GetOrganizationAuthMethodOidc(ctx context.Context, organization
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Update an OIDC auth method
+// Update an OIDC auth method. While a platform administrator's account is linked to it, only a platform administrator can change its issuer, endpoints, client ID or external ID claim, remove openid from its scopes, or turn on skipping platform MFA verification.
 func (c *Client) UpdateOrganizationAuthMethodOidc(ctx context.Context, organization string, authName string, body Oidc) (*Oidc, error) {
 
 	path := "/api/organizations/{organization}/auth-methods/oidc/{authName}"
@@ -13852,7 +13885,7 @@ func (c *Client) GetPodLogs(ctx context.Context, organization string, infraName 
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Creates a Kubernetes resource in the namespace from YAML data.
+// Creates a Kubernetes resource in the namespace from YAML data. An API key or application needs full access for a secret.
 func (c *Client) CreateKubernetesResource(ctx context.Context, organization string, infraName string, namespace string, resourceType string, body PatchResourceBody) (*ResourceYamlResponse, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/namespaces/{namespace}/resourceType/{resourceType}"
@@ -13872,7 +13905,7 @@ func (c *Client) CreateKubernetesResource(ctx context.Context, organization stri
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Gets a specific Kubernetes resource (pvc, service, configmap, secret, deployment, statefulset, daemonset, job, cronjob, pod, replicaset) with YAML and JSON representations.
+// Gets a specific Kubernetes resource (pvc, service, configmap, secret, deployment, statefulset, daemonset, job, cronjob, pod, replicaset) with YAML and JSON representations. An API key or application needs full access for a secret.
 func (c *Client) GetKubernetesResource(ctx context.Context, organization string, infraName string, namespace string, resourceType string, resourceName string) (*ResourceYamlResponse, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/namespaces/{namespace}/resourceType/{resourceType}/resourceName/{resourceName}"
@@ -13893,7 +13926,7 @@ func (c *Client) GetKubernetesResource(ctx context.Context, organization string,
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Updates a specific Kubernetes resource using YAML data.
+// Updates a specific Kubernetes resource using YAML data. An API key or application needs full access for a secret.
 func (c *Client) PatchKubernetesResource(ctx context.Context, organization string, infraName string, namespace string, resourceType string, resourceName string, body PatchResourceBody) (*ResourceYamlResponse, error) {
 
 	path := "/api/organizations/{organization}/kubernetes/{infraName}/namespaces/{namespace}/resourceType/{resourceType}/resourceName/{resourceName}"
@@ -14600,7 +14633,7 @@ func (c *Client) UpdateManagedClusterNode(ctx context.Context, organization stri
 // UpgradeManagedNodeAgentParams contains the parameters for the UpgradeManagedNodeAgent operation.
 // Required parameters are value fields; optional parameters are pointers.
 type UpgradeManagedNodeAgentParams struct {
-	// Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running on the node.
+	// Restart the node's agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while sessions are running on the node, or SSH shells or file transfers are open through it.
 	Force *bool `json:"force,omitempty"`
 }
 
@@ -15400,6 +15433,23 @@ func (c *Client) SetOrganizationFlexibleAllocationSystemPolicy(ctx context.Conte
 	return &result, nil
 }
 
+// SetOrganizationIssueCertificatesPolicy - Set organization policy: issue-certificates
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Sets whether the organization's users can get certificates from the platform's certificate server. A certificate is for the HPC account that has the user's platform username, so turning this on trusts everyone who manages the organization's users and sign-in methods. The lock-sign-in-methods policy must be on for the organization first, and certificates stop being issued whenever it is off. Not issued when unset, and no platform policy covers every organization. Only a platform administrator can set or delete this policy.
+func (c *Client) SetOrganizationIssueCertificatesPolicy(ctx context.Context, organization string, body bool) (*map[string]BooleanPolicyOutput, error) {
+
+	path := "/api/organizations/{organization}/policies/issue-certificates"
+	path = pathReplace(path, "organization", "simple", false, organization)
+
+	var result map[string]BooleanPolicyOutput
+	if err := c.do(ctx, "POST", path, body, "application/json", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // SetOrganizationLockSignInMethodsPolicy - Set organization policy: lock-sign-in-methods
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
@@ -15639,15 +15689,32 @@ func (c *Client) GetAllocationsUsageByFiscalYear(ctx context.Context, organizati
 	return &result, nil
 }
 
+// GetAllocationsUsageByPeriodParams contains the parameters for the GetAllocationsUsageByPeriod operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetAllocationsUsageByPeriodParams struct {
+	// Report per period of this series instead of per allocation's own period. A series period counts the allocation's windows that start in it, or the period itself for an allocation with none. A period budgeted in with windows starting outside the series is reported too, counting those windows.
+	Series *string `json:"series,omitempty"`
+}
+
 // GetAllocationsUsageByPeriod - Get allocation spend by period
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Returns what each allocation the caller may report on spent in each of its own allocation periods, or in the current month of one that repeats monthly. It includes the allocations below it in the same unit and live realtime estimates. Periods that haven't started, or have no spend, are left out.
-func (c *Client) GetAllocationsUsageByPeriod(ctx context.Context, organization string) (*[]PeriodUsage, error) {
+// Returns what each allocation the caller may report on spent in each of its own allocation periods, or in the current month of one that repeats monthly. With a series, it reports per period of that series instead, counting the allocation's periods that start in each, with its budget there. It includes the allocations below it in the same unit and live realtime estimates. Periods that haven't started, or have no spend, are left out, unless the allocation budgets in them under a series.
+func (c *Client) GetAllocationsUsageByPeriod(ctx context.Context, organization string, opts ...GetAllocationsUsageByPeriodParams) (*[]PeriodUsage, error) {
 
 	path := "/api/organizations/{organization}/reports/allocations/usage/by-period"
 	path = pathReplace(path, "organization", "simple", false, organization)
+	var params GetAllocationsUsageByPeriodParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "series", "form", false, params.Series)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
 
 	var result []PeriodUsage
 	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
@@ -17063,7 +17130,7 @@ func (c *Client) ListOrganizationUsers(ctx context.Context, organization string,
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Creates a new user in the organization.
+// Creates a new user in the organization, and emails them a link to choose their password when emailSignUpLink is set. Only a platform administrator can set the password. On a platform that issues certificates, only a platform administrator can create users.
 func (c *Client) CreateOrganizationUser(ctx context.Context, organization string, body CreateUserBody) (*CreateUserResponse, error) {
 
 	path := "/api/organizations/{organization}/users"
@@ -17093,16 +17160,33 @@ func (c *Client) DeleteUserMfa(ctx context.Context, organization string, usernam
 	return nil
 }
 
+// DeleteUserParams contains the parameters for the DeleteUser operation.
+// Required parameters are value fields; optional parameters are pointers.
+type DeleteUserParams struct {
+	// Whether to delete the home directory of the user's workspace. A kept home directory goes to the next user created with the same username. When shared storage holds the home directory of a Kubernetes workspace, only its workflow job files are deleted.
+	DeleteFiles *bool `json:"deleteFiles,omitempty"`
+}
+
 // DeleteUser - Delete user
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
 // Deletes the specified user from the organization. Cleans up all resources (deprovisions running resources, deletes non-provisioned resources) and removes the user account.
-func (c *Client) DeleteUser(ctx context.Context, organization string, user string) error {
+func (c *Client) DeleteUser(ctx context.Context, organization string, user string, opts ...DeleteUserParams) error {
 
 	path := "/api/organizations/{organization}/users/{user}"
 	path = pathReplace(path, "organization", "simple", false, organization)
 	path = pathReplace(path, "user", "simple", false, user)
+	var params DeleteUserParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "deleteFiles", "form", false, params.DeleteFiles)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
 
 	if err := c.do(ctx, "DELETE", path, nil, "", nil, "application/json", true); err != nil {
 		return parseErrorResponse(err)
@@ -17747,7 +17831,7 @@ func (c *Client) UpdateCluster(ctx context.Context, organization string, user st
 // UpgradeClusterAgentParams contains the parameters for the UpgradeClusterAgent operation.
 // Required parameters are value fields; optional parameters are pointers.
 type UpgradeClusterAgentParams struct {
-	// Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs or sessions are running.
+	// Restart the agent now. Without it, an agent that can installs the update at once and restarts once nothing runs through it, and an older one is not updated while jobs ACTIVATE may have started or sessions are running, or SSH shells or file transfers are open through it.
 	Force *bool `json:"force,omitempty"`
 }
 
@@ -17974,7 +18058,7 @@ func (c *Client) PatchClusterDefinition(ctx context.Context, organization string
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Lists what keeps a cloud cluster's definition from starting, such as partitions with the same name, an instance type the organization doesn't allow, a group the owner isn't in, or a root disk smaller than its image, each with the fields to change. A definition saves with these, and a start is refused with the first. Existing clusters have none.
+// Lists what keeps a cloud cluster's definition from starting, such as partitions with the same name, an instance type the organization doesn't allow, a group the owner isn't in, or a root disk smaller than its image, each with the fields to change. A definition saves with these, and a start is refused with the first. For an existing cluster, lists the username, login nodes and jump node it can't connect with.
 func (c *Client) GetClusterDefinitionProblems(ctx context.Context, organization string, user string, clusterName string) (*ClusterDefinitionProblems, error) {
 
 	path := "/api/organizations/{organization}/users/{user}/clusters/{clusterName}/definition/problems"
@@ -19845,7 +19929,9 @@ func (c *Client) ListUserLoginSessions(ctx context.Context, organization string,
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Revokes all login sessions for the specified user, except the session making the request, and revokes every workload acting for the user along with any enrollment token none has used yet. Only callable via browser session authentication.
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
+// Revokes all login sessions for the specified user, except the session making the request, and revokes every workload acting for the user along with any enrollment token none has used yet.
 func (c *Client) RevokeUserLoginSessions(ctx context.Context, organization string, user string, body *RevokeLoginSessionOption) error {
 
 	path := "/api/organizations/{organization}/users/{user}/login-sessions"
@@ -19862,7 +19948,9 @@ func (c *Client) RevokeUserLoginSessions(ctx context.Context, organization strin
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Revokes a single login session for the specified user. A pw CLI or mobile app device in another user's list is signed out along with every token issued to it, and a workload is revoked with its registration, its tokens, and everything it started that carries its delegation. Only callable via browser session authentication.
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
+// Revokes a single login session for the specified user. A pw CLI or mobile app device in another user's list is signed out along with every token issued to it, and a workload is revoked with its registration, its tokens, and everything it started that carries its delegation.
 func (c *Client) RevokeUserLoginSession(ctx context.Context, organization string, user string, id string) error {
 
 	path := "/api/organizations/{organization}/users/{user}/login-sessions/{id}"
@@ -21537,7 +21625,7 @@ func (c *Client) AddWorkspaceMount(ctx context.Context, organization string, use
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Removes a workspace mount mapping for the specified user.
+// Removes a workspace mount mapping for the specified user. Only that user, signed in as themselves, can remove a mount they added; anyone else who manages them can remove the others. Removing a path that isn't mounted does nothing.
 func (c *Client) RemoveWorkspaceMount(ctx context.Context, organization string, user string, body RemoveWorkspaceMountBody) error {
 
 	path := "/api/organizations/{organization}/users/{user}/workspace-mounts"
@@ -22627,7 +22715,9 @@ func (c *Client) GetKeys(ctx context.Context) (*Jwks, error) {
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Set platform license.
+// > This is a platform-admin only route.
+//
+// Set platform license. While the platform has no usable license, this takes no sign-in.
 func (c *Client) SetPlatformLicense(ctx context.Context, body LicenseData) error {
 
 	path := "/api/platform/license"
@@ -23392,7 +23482,7 @@ func (c *Client) GetAiIntegrationIcon(ctx context.Context, catalogEntryID string
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Add a new provision status step for infrastructure. Use 'instance' as infraId to update the current instance from JWT.
+// Add a new provision status step for infrastructure. Use 'instance' as infraId to update the current instance, with the credential the platform issued its agent.
 func (c *Client) PostProvisionStatus(ctx context.Context, infraID string, body PostProvisionStatusBody) error {
 
 	path := "/api/provisionstatus/{infraId}"
@@ -23408,7 +23498,7 @@ func (c *Client) PostProvisionStatus(ctx context.Context, infraID string, body P
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
 //
-// Update the status of a provision step. Use 'instance' as infraId to update the current instance from JWT.
+// Update the status of a provision step. Use 'instance' as infraId to update the current instance, with the credential the platform issued its agent.
 func (c *Client) PatchProvisionStatus(ctx context.Context, infraID string, body PatchProvisionStatusBody) error {
 
 	path := "/api/provisionstatus/{infraId}"
@@ -24190,6 +24280,39 @@ func (c *Client) CompleteOnboarding(ctx context.Context) (*CompleteOnboardingBod
 	return &result, nil
 }
 
+// GetSignUpLinkAvailabilityParams contains the parameters for the GetSignUpLinkAvailability operation.
+// Required parameters are value fields; optional parameters are pointers.
+type GetSignUpLinkAvailabilityParams struct {
+	// The organization the new users would join. Leave it out for an organization that doesn't exist yet.
+	Organization *string `json:"organization,omitempty"`
+}
+
+// GetSignUpLinkAvailability - Check whether sign-up links can be emailed
+//
+// > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// Says whether a new user can be emailed a link to choose their password, and why not. The platform must have email and the forgot password feature set up, and password login must be allowed. Only for those who can create the user: with an organization, requires the org:admin or org:users role on it, and without one, permission to create organizations.
+func (c *Client) GetSignUpLinkAvailability(ctx context.Context, opts ...GetSignUpLinkAvailabilityParams) (*SignUpLinkReport, error) {
+
+	path := "/api/settings/sign-up-links"
+	var params GetSignUpLinkAvailabilityParams
+	if len(opts) > 0 {
+		params = opts[0]
+	}
+	queryValues := url.Values{}
+	addQueryParam(queryValues, "organization", "form", false, params.Organization)
+
+	if len(queryValues) > 0 {
+		path += "?" + encodeQuery(queryValues)
+	}
+
+	var result SignUpLinkReport
+	if err := c.do(ctx, "GET", path, nil, "", &result, "application/json", true); err != nil {
+		return nil, parseErrorResponse(err)
+	}
+	return &result, nil
+}
+
 // GetTerms - Get terms and conditions
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
@@ -24385,6 +24508,8 @@ func (c *Client) GetCacRedirect(ctx context.Context, authID string) error {
 //
 // > This is a platform-admin only route.
 //
+// > This route requires browser session authentication and cannot be accessed via API keys.
+//
 // Allows a platform administrator to impersonate another user. The admin's session will be updated to act as the target user.
 func (c *Client) PostImpersonate(ctx context.Context, body PostImpersonateInputBody) error {
 
@@ -24399,6 +24524,8 @@ func (c *Client) PostImpersonate(ctx context.Context, body PostImpersonateInputB
 // DeleteImpersonate - Cancel impersonation
 //
 // > This is a system-level route, so the response will be independent of the currently authenticated user.
+//
+// > This route requires browser session authentication and cannot be accessed via API keys.
 //
 // Cancels the current impersonation session and returns to the original admin user.
 func (c *Client) DeleteImpersonate(ctx context.Context) error {
@@ -25206,8 +25333,10 @@ func (c *Client) ListUsers(ctx context.Context, opts ...ListUsersParams) (*ListU
 // GetUserActivityParams contains the parameters for the GetUserActivity operation.
 // Required parameters are value fields; optional parameters are pointers.
 type GetUserActivityParams struct {
-	// Number of days to look back
+	// Number of days to look back. Ignored when year is given.
 	Days *int64 `json:"days,omitempty"`
+	// Calendar year (UTC) to return instead of the most recent days
+	Year *int64 `json:"year,omitempty"`
 }
 
 // GetUserActivity - Get user activity data
@@ -25225,6 +25354,8 @@ func (c *Client) GetUserActivity(ctx context.Context, username string, opts ...G
 	}
 	queryValues := url.Values{}
 	addQueryParam(queryValues, "days", "form", false, params.Days)
+
+	addQueryParam(queryValues, "year", "form", false, params.Year)
 
 	if len(queryValues) > 0 {
 		path += "?" + encodeQuery(queryValues)
@@ -25451,7 +25582,7 @@ func (c *Client) ListWorkflowRuns(ctx context.Context, opts ...ListWorkflowRunsP
 //
 // > This is a user-centric route, so the response will always be in the context of the currently authenticated user.
 //
-// Creates and runs a workflow. Accepts exactly one of: workflow (saved workflow name), yaml (inline YAML content), or marketplace (marketplace item slug).
+// Creates and runs a workflow. Accepts exactly one of: workflow (saved workflow name), yaml (inline YAML content), marketplace (marketplace item slug), or repository (a repository's workflow.yaml). An API key or application needs full access to run yaml or a repository.
 func (c *Client) CreateWorkflowRun(ctx context.Context, body CreateWorkflowRunInputBody) (*CreateWorkflowRunOutputBody, error) {
 
 	path := "/api/workflow-runs"

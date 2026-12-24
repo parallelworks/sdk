@@ -823,6 +823,8 @@ type AgentDirectionBody struct {
 	Images []AgentImageRef `json:"images,omitempty"`
 	// Pastes saved with upload-agent-session-paste that the text mentions by placeholder, as a message's pastes are.
 	Pastes []PasteRef `json:"pastes,omitempty"`
+	// A name you make up for this send, as a message's sendId is.
+	SendID *string `json:"sendId,omitempty"`
 	// What to tell the running turn.
 	Text string `json:"text"`
 }
@@ -885,7 +887,7 @@ type AgentGoalResult struct {
 type AgentHistoryEarlier struct {
 	// The highest N of an [Image #N] placeholder a user message before the tail names. Number a new image past it and past any the tail names, or it replaces that image on the machine.
 	ImageSeq *int64 `json:"imageSeq,omitempty"`
-	// The prompt the turn the tail begins in answers, when it comes before the tail: the last prompt before historyStart, unless a turn ended after it. A subagent's turn answers what the main session sent it.
+	// The last prompt before historyStart, for a reader to pin over the tail's first items. Absent when the tail begins with a prompt. A subagent's prompt is what the main session sent it.
 	Prompt *string `json:"prompt,omitempty"`
 	// The last prompts typed before the tail, oldest first, for the composer to recall: at most 100 of them, and 100,000 characters as JavaScript counts them. Neither what the main session sent a subagent nor a scheduled task's prompt.
 	Prompts []string `json:"prompts,omitempty"`
@@ -898,6 +900,8 @@ type AgentHistoryPage struct {
 	Items []HistoryItem `json:"items"`
 	// The name of the history before start. Send it as prefix, with start as before, for the page before this one.
 	Prefix string `json:"prefix"`
+	// The last prompt before start, for a reader to pin over the page's first items. Absent when the page begins with a prompt, when none comes before it, and from a machine whose pw predates it.
+	Prompt *string `json:"prompt,omitempty"`
 	// Where items begin in the session's whole history; 0 once the page reaches its start.
 	Start int64 `json:"start"`
 }
@@ -1001,7 +1005,7 @@ type AgentMcpServer struct {
 
 type AgentMachine struct {
 	AgentVersion *string `json:"agentVersion,omitempty"`
-	// Organization policy allows Antigravity models, and the machine's pw can run them. Absent when either doesn't. Whether the Antigravity CLI is installed and signed in shows in the machine's Antigravity models.
+	// Organization policy and the machine's own settings allow Antigravity models, and its pw can run them. Absent when any doesn't. Whether the Antigravity CLI is installed and signed in shows in the machine's Antigravity models.
 	AntigravityAllowed *bool `json:"antigravityAllowed,omitempty"`
 	// The daemon can archive a session once its running turn ends.
 	ArchiveAfterTurn *bool `json:"archiveAfterTurn,omitempty"`
@@ -1055,6 +1059,8 @@ type AgentMachine struct {
 	Sandbox                 *AgentSandbox `json:"sandbox,omitempty"`
 	// Scheduler of an existing cluster.
 	SchedulerType *string `json:"schedulerType,omitempty"`
+	// The daemon takes a sendId with a message and with direction, so one that got no answer is safe to send again. A daemon without it refuses the field.
+	SendIds *bool `json:"sendIds,omitempty"`
 	// The daemon stores which of the reader's groups a session is in.
 	SessionGroups *bool `json:"sessionGroups,omitempty"`
 	// The daemon takes an image uploaded before a session starts, by upload-agent-machine-image, and a session's image upload names it by its staged token.
@@ -1164,13 +1170,31 @@ type AgentRewindBody struct {
 	Mode         string `json:"mode"`
 }
 
+type AgentRewindFiles struct {
+	Changes AgentDiffSource `json:"changes"`
+	// Names this preview for a rewind to accept.
+	Revision string `json:"revision"`
+	// Files the rewind would leave as they are.
+	Skipped []AgentRewindSkippedFile `json:"skipped"`
+}
+
 type AgentRewindResult struct {
-	FilesRestored int64  `json:"filesRestored"`
-	Mode          string `json:"mode"`
+	FilesRestored int64 `json:"filesRestored"`
+	// Files the accepted preview said the rewind would leave alone.
+	FilesSkipped *int64 `json:"filesSkipped,omitempty"`
+	Mode         string `json:"mode"`
 	// The selected turn's prompt, ready to edit and resend.
 	Prompt string `json:"prompt"`
 	// Saved timeline to switch back to.
 	UndoID *string `json:"undoId,omitempty"`
+	// Mode that switches back to the saved timeline. Absent from a machine whose pw is too old to say.
+	UndoMode *string `json:"undoMode,omitempty"`
+}
+
+type AgentRewindSkippedFile struct {
+	Path string `json:"path"`
+	// Why the file can't be restored from here: it is outside the session's workspace, in another worktree or repository, one of piko's or git's own files, one the session's rules don't let it write unasked, or reached through a link.
+	Reason string `json:"reason"`
 }
 
 type AgentSandbox struct {
@@ -1317,6 +1341,7 @@ type AgentSessionDetail struct {
 	AutoName      *string              `json:"autoName,omitempty"`
 	Branch        *string              `json:"branch,omitempty"`
 	ClaudeAccount *string              `json:"claudeAccount,omitempty"`
+	Context       *ContextUsage        `json:"context,omitempty"`
 	CreatedAt     time.Time            `json:"createdAt"`
 	Earlier       *AgentHistoryEarlier `json:"earlier,omitempty"`
 	Effort        *string              `json:"effort,omitempty"`
@@ -1793,6 +1818,8 @@ type AllocationPeriod struct {
 	Allocations *int64 `json:"allocations,omitempty"`
 	// End of the period (exclusive)
 	End time.Time `json:"end"`
+	// The period belongs to the organization's default series, which By period reports by
+	InDefaultSeries *bool `json:"inDefaultSeries,omitempty"`
 	// Period name
 	Name string `json:"name"`
 	// monthly splits the period into monthly windows that each get the full amount, so usage resets every month. Omit for one window.
@@ -3253,7 +3280,7 @@ type BuiltInWorkspaceDefaults struct {
 	MemoryLimit float64 `json:"memoryLimit"`
 	// Built-in memory request fallback (GB).
 	MemoryRequest float64 `json:"memoryRequest"`
-	// Built-in workspace type fallback (docker).
+	// Built-in workspace type fallback (k8s).
 	WorkspaceType string `json:"workspaceType"`
 }
 
@@ -4211,14 +4238,14 @@ type ClusterDefinitionCheck struct {
 	Definition ClusterDefinition `json:"definition"`
 	// The language each problem's detail is written in, as Content-Language names it.
 	Language *string `json:"language,omitempty"`
-	// What keeps the cluster from starting, each with the fields to change; empty when nothing does.
+	// What keeps the cluster from starting, or an existing cluster from connecting, each with the fields to change; empty when nothing does.
 	Problems []Problem `json:"problems"`
 }
 
 type ClusterDefinitionProblems struct {
 	// The language each problem's detail is written in, as Content-Language names it.
 	Language *string `json:"language,omitempty"`
-	// What keeps the cluster from starting, each with the fields to change; empty when nothing does.
+	// What keeps the cluster from starting, or an existing cluster from connecting, each with the fields to change; empty when nothing does.
 	Problems []Problem `json:"problems"`
 }
 
@@ -5733,9 +5760,11 @@ type CreateUserBody struct {
 	Active *bool `json:"active,omitempty"`
 	// User email address
 	Email string `json:"email"`
+	// Email the user a link to choose their password, which works once, for 7 days. Only for an active user without a password. The user is created even when the email can't be sent, and signUpLink says why.
+	EmailSignUpLink *bool `json:"emailSignUpLink,omitempty"`
 	// User's display name
 	Name string `json:"name"`
-	// User password. Leave blank to disable password login; the user can still sign in later via password reset if that feature is enabled on the platform.
+	// User password, which only a platform administrator can set. Leave it out and set emailSignUpLink to let the user choose their own.
 	Password *string `json:"password,omitempty"`
 	// Linux UID (auto-generated if not provided, must be a platform admin to use a number below 1000)
 	UID *int64 `json:"uid,omitempty"`
@@ -5746,10 +5775,11 @@ type CreateUserBody struct {
 }
 
 type CreateUserResponse struct {
-	Email        string `json:"email"`
-	Name         string `json:"name"`
-	Organization string `json:"organization"`
-	Username     string `json:"username"`
+	Email        string            `json:"email"`
+	Name         string            `json:"name"`
+	Organization string            `json:"organization"`
+	SignUpLink   *SignUpLinkReport `json:"signUpLink,omitempty"`
+	Username     string            `json:"username"`
 }
 
 type CreateVariableInput struct {
@@ -6722,6 +6752,8 @@ type ExecutedSubworkflow struct {
 }
 
 type ExistingCluster struct {
+	// Whether the cluster's agent signed in with a token of its owner's and was never offered an enrollment of its own. The workspace may send another user token only while this is true, and never because of what the login node reports
+	AgentHoldsUserToken bool `json:"agentHoldsUserToken"`
 	// Version the connected agent reported when its tunnel registered; empty when no tunnel is registered
 	AgentVersion *string `json:"agentVersion,omitempty"`
 	// Set when the user explicitly disconnected this cluster; reconcilers use this to skip auto-reconnect
@@ -7226,6 +7258,10 @@ type FleetSummary struct {
 }
 
 type FleetUpgradeResult struct {
+	// Problem code of why the agent was not updated, such as cluster_scheduler_busy.
+	Code *string `json:"code,omitempty"`
+	// For a busy agent, who has an SSH shell or file transfer open through it, or had a resumable SSH shell open in the last 10 minutes.
+	ConnectedUsers []string `json:"connectedUsers,omitempty"`
 	// Why the agent was not updated, when there is more to say.
 	Detail *string `json:"detail,omitempty"`
 	// Row id of the agent, as the agents list reports it.
@@ -7234,6 +7270,15 @@ type FleetUpgradeResult struct {
 	Name string `json:"name"`
 	// Outcome for this agent. pending is an agent that installs the update and restarts onto it once nothing runs through it.
 	Result string `json:"result"`
+	// For a busy agent, the sessions starting or running through it.
+	Sessions []FleetUpgradeSession `json:"sessions,omitempty"`
+}
+
+type FleetUpgradeSession struct {
+	// Name of the session.
+	Name string `json:"name"`
+	// Owner of the session.
+	Username *string `json:"username,omitempty"`
 }
 
 type FleetVersionCount struct {
@@ -7252,13 +7297,15 @@ type ForkMarketplaceItemBody struct {
 	Ephemeral *bool `json:"ephemeral,omitempty"`
 	// Name for the forked resource.
 	NewName string `json:"newName"`
-	// Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization. An existing cluster's desktop settings are left out when you name someone else, unless you are a platform administrator.
+	// Username to create the resource for. Defaults to you; to name someone else you must be an administrator of their organization. An existing cluster's desktop settings are copied only when its owner or a platform administrator, signed in as themselves, makes the copy.
 	Owner *string `json:"owner,omitempty"`
 	// Version of the marketplace item to fork.
 	Version string `json:"version"`
 }
 
 type ForkMarketplaceItemOutputBody struct {
+	// Whether an existing cluster was created without the listing's desktop settings, which only the cluster's owner can add, signed in as themselves.
+	DesktopSettingsLeftOut bool `json:"desktopSettingsLeftOut"`
 	// Name of the created resource.
 	Name string `json:"name"`
 	// Type of the created resource (e.g., bucket, nfs, cluster).
@@ -7460,6 +7507,8 @@ type GeneralCluster struct {
 	Key *string `json:"key,omitempty"`
 	// The number of the cluster's most recent deployment. Absent when the cluster has never been deployed.
 	LatestDeploymentNumber *int64 `json:"latestDeploymentNumber,omitempty"`
+	// When listing clusters, the hosts SSH and workflow steps use to reach the cluster, without ports: for a managed cluster, its login node's; for an existing cluster of your own, its login nodes, jump node and last reported host. Left out for other people's clusters, and for a credential whose scopes don't include clusters:manage. A workspace never lets another cluster take one of these.
+	LoginAddresses []string `json:"loginAddresses,omitempty"`
 	// The maximum number of nodes the cluster can scale to.
 	MaxNodes int64 `json:"maxNodes"`
 	// The name of the resource.
@@ -11287,6 +11336,8 @@ type MarketplaceItemBody struct {
 	PublishedAsOrg bool `json:"publishedAsOrg"`
 	// Resolved publisher name (username or org display name)
 	Publisher string `json:"publisher"`
+	// Identifies the item's versions and their settings, and changes when any of them does. To verify what you reviewed, send it as reviewedRevision.
+	Revision string `json:"revision"`
 	// URL-friendly identifier
 	Slug string `json:"slug"`
 	// Subtype of the item (e.g. remote)
@@ -11787,7 +11838,7 @@ type NewClusterCheck struct {
 	CostEstimate *ClusterCostEstimate `json:"costEstimate,omitempty"`
 	// The language each problem's detail is written in, as Content-Language names it.
 	Language *string `json:"language,omitempty"`
-	// What keeps the cluster from starting, each with the fields to change; empty when nothing does.
+	// What keeps the cluster from starting, or an existing cluster from connecting, each with the fields to change; empty when nothing does.
 	Problems []Problem `json:"problems"`
 }
 
@@ -12224,6 +12275,8 @@ type OpenIDConfiguration struct {
 	RevocationEndpointAuthSigningAlgValuesSupported []string `json:"revocation_endpoint_auth_signing_alg_values_supported"`
 	// JSON array containing the supported scopes
 	ScopesSupported []string `json:"scopes_supported"`
+	// URL of the page listing the API endpoints each scope opens
+	ServiceDocumentation string `json:"service_documentation"`
 	// JSON array containing a list of subject identifier types
 	SubjectTypesSupported []string `json:"subject_types_supported"`
 	// URL of the token endpoint
@@ -13188,9 +13241,11 @@ type PendingNativeSignIn struct {
 type PeriodUsage struct {
 	// Allocation name
 	Allocation string `json:"allocation"`
+	// With a series, what the allocation budgets in the windows the period counts. Absent without a series, or when it budgets nothing there.
+	Budget *float64 `json:"budget,omitempty"`
 	// Allocation period name
 	Period string `json:"period"`
-	// Spend in the period, or in its current month for one that repeats monthly, including the allocations below it in the same unit and live estimates
+	// Spend in the period, or in its current month for one that repeats monthly, including the allocations below it in the same unit and live estimates. With a series, spend in the windows the period counts.
 	Used float64 `json:"used"`
 }
 
@@ -13307,6 +13362,8 @@ type PlatformNotificationSettings struct {
 }
 
 type PlatformSettings struct {
+	// Indicates that only platform administrators can create accounts on this platform, and the user isn't one. Only returned when true.
+	AccountCreationLimited *bool `json:"accountCreationLimited,omitempty"`
 	// The platform-wide authentication methods available.
 	AvailableAuthMethods []string `json:"availableAuthMethods"`
 	// Show a dot on the user menu while the changelog has releases the user hasn't opened. On when never set.
@@ -13319,6 +13376,8 @@ type PlatformSettings struct {
 	ForgotPasswordEnabled bool `json:"forgotPasswordEnabled"`
 	// Indicates Terms & Conditions are set and every user must accept them. The full document is fetched separately from /api/settings/terms. Only returned when onboarding is enabled and the text is set.
 	HasTermsAndConditions *bool `json:"hasTermsAndConditions,omitempty"`
+	// Indicates that the platform issues proxy certificates, to users of the organizations whose issue-certificates and lock-sign-in-methods policies are both true. Only returned when true and the user is authenticated.
+	IssuesCertificates *bool `json:"issuesCertificates,omitempty"`
 	// User's preferred language
 	Language *string `json:"language,omitempty"`
 	// The expiration date of the platform license. Only returned when needsLicense is true.
@@ -13415,12 +13474,8 @@ type PlatformSettingsAdmin struct {
 	// When ACTIVATE signs in to existing clusters by itself: off (the default) never does; jobs starts the agent of an enrolled cluster that uses the workspace SSH key when a job is waiting for it, even while its owner's workspace is stopped. Host keys are always enforced.
 	ClusterConnector string `json:"clusterConnector"`
 	// Whether this platform has a cluster connector deployed. Without one, clusterConnector can only be off.
-	ClusterConnectorAvailable bool `json:"clusterConnectorAvailable"`
-	// Indicates if k8s PVC should be created for workspaces.
-	Createk8sPvc *bool `json:"createk8sPVC,omitempty"`
-	// Indicates if user files should be deleted when their account is deleted.
-	DeleteUserFilesOnDelete *bool                    `json:"deleteUserFilesOnDelete,omitempty"`
-	DockerWorkspaceSettings *DockerWorkspaceSettings `json:"dockerWorkspaceSettings,omitempty"`
+	ClusterConnectorAvailable bool                     `json:"clusterConnectorAvailable"`
+	DockerWorkspaceSettings   *DockerWorkspaceSettings `json:"dockerWorkspaceSettings,omitempty"`
 	// Whether jobs with runs-on are submitted to and cleaned up on their compute environments. On by default; turning it off rejects new runs-on runs and fails the ones not yet started, while started jobs finish.
 	DurableExecutionEnabled bool `json:"durableExecutionEnabled"`
 	// Indicates if the onboarding flow is enabled for new users.
@@ -13478,6 +13533,8 @@ type PlatformSettingsAdmin struct {
 	SSHResumeEnabled bool `json:"sshResumeEnabled"`
 	// Markdown Terms & Conditions every user must accept: new users during onboarding, existing users after it is added or changed. Empty disables the prompt.
 	TermsAndConditions *string `json:"termsAndConditions,omitempty"`
+	// Whether this install has the upgrader, which the Helm chart's upgrader.enabled sets. Without it, the platform can't upgrade itself.
+	UpgraderInstalled bool `json:"upgraderInstalled"`
 	// Whether the Changelog page serves the changelog bundled into this build instead of fetching the live one from parallelworks.com. Off by default; turn it on for air-gapped deployments.
 	UseBuiltinChangelog bool `json:"useBuiltinChangelog"`
 	// Indicates if the platform license is valid.
@@ -14064,7 +14121,7 @@ type PublishAwsBucketRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version    *string `json:"version,omitempty"`
@@ -14095,7 +14152,7 @@ type PublishAwsDiskRequest struct {
 	Tags       []string `json:"tags,omitempty"`
 	Throughput *int64   `json:"throughput,omitempty"`
 	Type       *string  `json:"type,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14126,7 +14183,7 @@ type PublishAwsEfsRequest struct {
 	// User-defined tags for categorization and search.
 	Tags           []string `json:"tags,omitempty"`
 	ThroughputMode *string  `json:"throughput_mode,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14157,7 +14214,7 @@ type PublishAwsLustreRequest struct {
 	StorageCapacity *int64 `json:"storage_capacity,omitempty"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14201,7 +14258,7 @@ type PublishAwsSlurmRequest struct {
 	UserBootstrap           *string  `json:"userBootstrap,omitempty"`
 	UserBootstrapCompute    *bool    `json:"userBootstrapCompute,omitempty"`
 	UserBootstrapController *bool    `json:"userBootstrapController,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14228,7 +14285,7 @@ type PublishAzureAzfilesRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14253,7 +14310,7 @@ type PublishAzureBucketRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14280,7 +14337,7 @@ type PublishAzureDiskRequest struct {
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
 	Type *string  `json:"type,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14313,7 +14370,7 @@ type PublishAzureManagedLustreRequest struct {
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
 	Type *string  `json:"type,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14341,7 +14398,7 @@ type PublishAzureNetappFilesRequest struct {
 	Slug string `json:"slug"`
 	// Azure resource tags applied to the provisioned NetApp Files volume.
 	Tags map[string]string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14388,7 +14445,7 @@ type PublishAzureSlurmRequest struct {
 	UserBootstrap           *string  `json:"userBootstrap,omitempty"`
 	UserBootstrapCompute    *bool    `json:"userBootstrapCompute,omitempty"`
 	UserBootstrapController *bool    `json:"userBootstrapController,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14426,7 +14483,7 @@ type PublishExistingRequest struct {
 	SlurmUsername *string `json:"slurmUsername,omitempty"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14451,7 +14508,7 @@ type PublishGoogleBucketRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14478,7 +14535,7 @@ type PublishGoogleDiskRequest struct {
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
 	Type *string  `json:"type,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14506,7 +14563,7 @@ type PublishGoogleFilestoreRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14537,7 +14594,7 @@ type PublishGoogleManagedLustreRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14582,7 +14639,7 @@ type PublishGoogleSlurmRequest struct {
 	UserBootstrap           *string  `json:"userBootstrap,omitempty"`
 	UserBootstrapCompute    *bool    `json:"userBootstrapCompute,omitempty"`
 	UserBootstrapController *bool    `json:"userBootstrapController,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14607,7 +14664,7 @@ type PublishLocalWorkflowRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14650,7 +14707,7 @@ type PublishOpenstackSlurmRequest struct {
 	UserBootstrap           *string  `json:"userBootstrap,omitempty"`
 	UserBootstrapCompute    *bool    `json:"userBootstrapCompute,omitempty"`
 	UserBootstrapController *bool    `json:"userBootstrapController,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14675,7 +14732,7 @@ type PublishOracleBucketRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14701,7 +14758,7 @@ type PublishOracleOraclefsRequest struct {
 	Slug string `json:"slug"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14747,7 +14804,7 @@ type PublishOracleSlurmRequest struct {
 	UserBootstrap           *string  `json:"userBootstrap,omitempty"`
 	UserBootstrapCompute    *bool    `json:"userBootstrapCompute,omitempty"`
 	UserBootstrapController *bool    `json:"userBootstrapController,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -14780,7 +14837,7 @@ type PublishRemoteWorkflowRequest struct {
 	Tags []string `json:"tags,omitempty"`
 	// Path to the thumbnail image within the repo.
 	Thumbnail *string `json:"thumbnail,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run).
 	Verified *bool `json:"verified,omitempty"`
 	// Initial version label.
 	Version *string `json:"version,omitempty"`
@@ -16382,6 +16439,8 @@ type SendMessageBody struct {
 	Images []AgentImageRef `json:"images,omitempty"`
 	// Pastes saved with upload-agent-session-paste that the text mentions by placeholder. The machine decides when the turn starts whether each goes to the model inline or as its saved file.
 	Pastes []PasteRef `json:"pastes,omitempty"`
+	// A name you make up for this send. Sent again under the same name after no answer came, the message is answered as it was the first time rather than taken twice. Only for a machine with sendIds.
+	SendID *string `json:"sendId,omitempty"`
 	// The message to send. Empty continues the turn, which is how the terminal wakes background work.
 	Text string `json:"text"`
 }
@@ -16608,6 +16667,7 @@ type SessionState struct {
 	RemoteURL            *string                  `json:"remoteUrl,omitempty"`
 	SessionRetentionDays *int64                   `json:"sessionRetentionDays,omitempty"`
 	SubagentConcurrency  *int64                   `json:"subagentConcurrency,omitempty"`
+	SubagentDailyLimit   *int64                   `json:"subagentDailyLimit,omitempty"`
 	SubagentDepth        *int64                   `json:"subagentDepth,omitempty"`
 	SubagentModel        *string                  `json:"subagentModel,omitempty"`
 	SubagentUsage        map[string]SubagentUsage `json:"subagentUsage,omitempty"`
@@ -16784,6 +16844,12 @@ type Shell struct {
 type ShellProgress struct {
 	Lines int64    `json:"lines"`
 	Tail  []string `json:"tail"`
+}
+
+type SignUpLinkReport struct {
+	// The language the problem's detail is written in, as Content-Language names it.
+	Language *string  `json:"language,omitempty"`
+	Problem  *Problem `json:"problem,omitempty"`
 }
 
 type SingleQuotaResponse struct {
@@ -17711,11 +17777,7 @@ type UpdateAdminPlatformSettingsInputBody struct {
 	// Lifetime in minutes of bucket mount credentials (AWS STS tokens, Azure SAS tokens and service principals). Minimum 15 (Vault's STS floor); maximum 720, since an Azure SAS must expire before its cached signing key does.
 	BucketTokenTTLMinutes *int64 `json:"bucketTokenTtlMinutes,omitempty"`
 	// When ACTIVATE signs in to existing clusters by itself: off or jobs. jobs needs a cluster connector to be deployed.
-	ClusterConnector *string `json:"clusterConnector,omitempty"`
-	// Whether to create a PVC for k8s workspaces.
-	Createk8sPvc *bool `json:"createk8sPVC,omitempty"`
-	// Whether to delete user files on account deletion.
-	DeleteUserFilesOnDelete *bool                    `json:"deleteUserFilesOnDelete,omitempty"`
+	ClusterConnector        *string                  `json:"clusterConnector,omitempty"`
 	DockerWorkspaceSettings *DockerWorkspaceSettings `json:"dockerWorkspaceSettings,omitempty"`
 	// Whether jobs with runs-on are submitted to and cleaned up on their compute environments.
 	DurableExecutionEnabled *bool `json:"durableExecutionEnabled,omitempty"`
@@ -17952,11 +18014,13 @@ type UpdateMarketplaceItemBody struct {
 	PrivacySettings *MarketplacePrivacyInput `json:"privacySettings,omitempty"`
 	// Publish under the organization display name (org admins only).
 	PublishedAsOrg *bool `json:"publishedAsOrg,omitempty"`
+	// The revision, from the listing, that the platform administrator reviewed. Verifying is refused if the listing's versions or their settings have changed since.
+	ReviewedRevision *string `json:"reviewedRevision,omitempty"`
 	// URL-friendly identifier.
 	Slug *string `json:"slug,omitempty"`
 	// User-defined tags for categorization and search.
 	Tags []string `json:"tags,omitempty"`
-	// Mark as verified (platform admins only).
+	// Mark as verified (platform admins only, signed in as themselves, so not from a workflow run). Verifying a listing needs reviewedRevision; without it, true is accepted only for a listing that is already verified, and changes nothing.
 	Verified *bool `json:"verified,omitempty"`
 }
 
@@ -18225,7 +18289,7 @@ type UpgradeAgentResponseBody struct {
 }
 
 type UpgradeFleetAgentsBody struct {
-	// Update even when jobs are queued or running or sessions are active. Jobs and session processes keep running; connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts.
+	// Update even when jobs or sessions are running or people are connected through the agent. Scheduler jobs and session processes keep running, but connections through the agent, such as SSH shells, open sessions, file transfers and port forwards, drop while it restarts. A job on a cluster whose compute nodes reach the platform through the agent can lose contact with the platform.
 	Force *bool `json:"force,omitempty"`
 	// Only these agents, by the row ids the agents list reports, whether or not they are behind the platform version. Omit for every reporting agent that is behind it.
 	Ids []string `json:"ids,omitempty"`
@@ -18346,6 +18410,8 @@ type UserActivityResponse struct {
 	ActiveDays []string `json:"activeDays"`
 	// Username
 	Username string `json:"username"`
+	// Calendar years (UTC) in which the user was active, newest first
+	Years []int64 `json:"years"`
 }
 
 type UserGroupRef struct {
@@ -18820,7 +18886,9 @@ type WorkflowRunDetailResponse struct {
 	CreatedAt   *time.Time `json:"createdAt,omitempty"`
 	DisplayName *string    `json:"displayName,omitempty"`
 	// The run's jobs keyed by name, in the order the workflow declares them.
-	ExecutedJobs     map[string]ExecutedJob     `json:"executedJobs,omitempty"`
+	ExecutedJobs map[string]ExecutedJob `json:"executedJobs,omitempty"`
+	// Whether the run kept the workflow YAML it ran with, so it can run again from it.
+	HasYaml          bool                       `json:"hasYaml"`
 	ID               string                     `json:"id"`
 	ImageFallbackURL *string                    `json:"imageFallbackUrl,omitempty"`
 	ImageURL         *string                    `json:"imageUrl,omitempty"`
@@ -18835,10 +18903,12 @@ type WorkflowRunDetailResponse struct {
 	Number          *int64               `json:"number,omitempty"`
 	Redirect        *WorkflowRunRedirect `json:"redirect,omitempty"`
 	ResolvedYaml    map[string]any       `json:"resolvedYaml,omitempty"`
-	Slug            *string              `json:"slug,omitempty"`
-	Status          *string              `json:"status,omitempty"`
-	StatusReason    *string              `json:"statusReason,omitempty"`
-	User            string               `json:"user"`
+	// Whether a workflow document still backs this run, so its workflow page resolves.
+	SavedWorkflow bool    `json:"savedWorkflow"`
+	Slug          *string `json:"slug,omitempty"`
+	Status        *string `json:"status,omitempty"`
+	StatusReason  *string `json:"statusReason,omitempty"`
+	User          string  `json:"user"`
 	// Probable mistakes in the if: conditions of the run's jobs and steps, and of its subworkflows', found when the run was created, such as a word that is always true.
 	Warnings     []WorkflowRunWarning `json:"warnings,omitempty"`
 	WorkflowName *string              `json:"workflowName,omitempty"`
@@ -18875,24 +18945,28 @@ type WorkflowRunRedirect struct {
 }
 
 type WorkflowRunResponse struct {
-	CompletedAt      *time.Time `json:"completedAt,omitempty"`
-	CreatedAt        *time.Time `json:"createdAt,omitempty"`
-	DisplayName      *string    `json:"displayName,omitempty"`
-	ID               string     `json:"id"`
-	ImageFallbackURL *string    `json:"imageFallbackUrl,omitempty"`
-	ImageURL         *string    `json:"imageUrl,omitempty"`
-	InlineRun        bool       `json:"inlineRun"`
-	Marketplace      bool       `json:"marketplace"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+	CreatedAt   *time.Time `json:"createdAt,omitempty"`
+	DisplayName *string    `json:"displayName,omitempty"`
+	// Whether the run kept the workflow YAML it ran with, so it can run again from it.
+	HasYaml          bool    `json:"hasYaml"`
+	ID               string  `json:"id"`
+	ImageFallbackURL *string `json:"imageFallbackUrl,omitempty"`
+	ImageURL         *string `json:"imageUrl,omitempty"`
+	InlineRun        bool    `json:"inlineRun"`
+	Marketplace      bool    `json:"marketplace"`
 	// ID of the marketplace item the run came from.
 	MarketplaceItem *string `json:"marketplaceItem,omitempty"`
 	// Current slug of the marketplace item the run came from, set when the run has no workflow of its own to link to.
 	MarketplaceSlug *string `json:"marketplaceSlug,omitempty"`
 	Number          *int64  `json:"number,omitempty"`
-	Slug            *string `json:"slug,omitempty"`
-	Status          *string `json:"status,omitempty"`
-	StatusReason    *string `json:"statusReason,omitempty"`
-	User            string  `json:"user"`
-	WorkflowName    *string `json:"workflowName,omitempty"`
+	// Whether a workflow document still backs this run, so its workflow page resolves.
+	SavedWorkflow bool    `json:"savedWorkflow"`
+	Slug          *string `json:"slug,omitempty"`
+	Status        *string `json:"status,omitempty"`
+	StatusReason  *string `json:"statusReason,omitempty"`
+	User          string  `json:"user"`
+	WorkflowName  *string `json:"workflowName,omitempty"`
 	// Current name of the run's workflow, for linking to it. workflowName is the name it ran as, which its files live under.
 	WorkflowSlug *string `json:"workflowSlug,omitempty"`
 }
@@ -19991,6 +20065,120 @@ type UploadAgentSessionImageFileBody struct {
 type UploadMarketplaceIconBody struct {
 	// Image file (PNG/JPEG/GIF/WEBP, max 5MB by default).
 	File FormFile `json:"file"`
+}
+
+type PostOidcAuthorizeBody struct {
+	// The client ID of the application requesting authorization
+	ClientID *string `json:"client_id,omitempty"`
+	// PKCE challenge (RFC 7636); required for SPA and native applications
+	CodeChallenge *string `json:"code_challenge,omitempty"`
+	// Must be S256
+	CodeChallengeMethod *string `json:"code_challenge_method,omitempty"`
+	// An ID token this provider issued to the application; the request fails with login_required unless its user is the one signed in
+	IDTokenHint *string `json:"id_token_hint,omitempty"`
+	// Maximum age in seconds of the user's authentication
+	MaxAge *string `json:"max_age,omitempty"`
+	// Value bound into the ID token to detect replay
+	Nonce *string `json:"nonce,omitempty"`
+	// Space-delimited list of login, consent, and select_account, or none alone; select_account asks the user to sign in again
+	Prompt *string `json:"prompt,omitempty"`
+	// Where to send the authorization code; must match a registered value
+	RedirectURI *string `json:"redirect_uri,omitempty"`
+	// Resource indicator (RFC 8707): https://<platform host> for the platform API, or https://<platform host>/tandem for Tandem. A grant is for each resource its delegated scopes act on whether or not the request names it, and naming some keeps it to those; naming one its scopes don't act on is invalid_target. A grant with no delegated scope ignores it unless it names Tandem.
+	Resource []string `json:"resource,omitempty"`
+	// Must be query, the default
+	ResponseMode *string `json:"response_mode,omitempty"`
+	// Must be code
+	ResponseType *string `json:"response_type,omitempty"`
+	// Space-delimited scopes; must include openid
+	Scope *string `json:"scope,omitempty"`
+	// Opaque value returned unchanged to the application
+	State *string `json:"state,omitempty"`
+}
+
+type PostOidcDeviceAuthorizationBody struct {
+	// For agent_enrollment: a JSON array holding one pw_agent_enrollment object (RFC 9396)
+	AuthorizationDetails *string `json:"authorization_details,omitempty"`
+	// The client ID of the pw CLI
+	ClientID string `json:"client_id"`
+	// The name of the host signing in
+	DeviceName *string `json:"device_name,omitempty"`
+	// Space-delimited scopes, or agent_enrollment alone to enroll a cluster's agent
+	Scope *string `json:"scope,omitempty"`
+}
+
+type PostOidcEndSessionBody struct {
+	// Client ID of the application; must match the hint when both are sent
+	ClientID *string `json:"client_id,omitempty"`
+	// The ID token previously issued to the application, identifying the client and user this request speaks for
+	IDTokenHint *string `json:"id_token_hint,omitempty"`
+	// Where to send the browser afterwards; must match a registered post-logout value
+	PostLogoutRedirectURI *string `json:"post_logout_redirect_uri,omitempty"`
+	// Opaque value returned unchanged to the application
+	State *string `json:"state,omitempty"`
+}
+
+type PostOidcIntrospectBody struct {
+	// For a registered client: the JWT it signs to authenticate (RFC 7523)
+	ClientAssertion *string `json:"client_assertion,omitempty"`
+	// For a registered client: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+	ClientAssertionType *string `json:"client_assertion_type,omitempty"`
+	// The client ID of the application. A confidential client may authenticate with HTTP Basic instead.
+	ClientID *string `json:"client_id,omitempty"`
+	// The client secret of a confidential client that doesn't use HTTP Basic
+	ClientSecret *string `json:"client_secret,omitempty"`
+	// The access or refresh token
+	Token string `json:"token"`
+}
+
+type PostOidcRevokeBody struct {
+	// For a registered client: the JWT it signs to authenticate (RFC 7523)
+	ClientAssertion *string `json:"client_assertion,omitempty"`
+	// For a registered client: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+	ClientAssertionType *string `json:"client_assertion_type,omitempty"`
+	// The client ID of the application. A confidential client may authenticate with HTTP Basic instead.
+	ClientID *string `json:"client_id,omitempty"`
+	// The client secret of a confidential client that doesn't use HTTP Basic
+	ClientSecret *string `json:"client_secret,omitempty"`
+	// The access or refresh token
+	Token string `json:"token"`
+}
+
+type PostOidcTokenBody struct {
+	// For token exchange: the client ID of the application the token is for, in place of client_id. A registered client may only name the platform's own URL.
+	Audience *string `json:"audience,omitempty"`
+	// For a registered client: the JWT it signs to authenticate (RFC 7523)
+	ClientAssertion *string `json:"client_assertion,omitempty"`
+	// For a registered client: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+	ClientAssertionType *string `json:"client_assertion_type,omitempty"`
+	// The client ID of the application. A confidential client may authenticate with HTTP Basic instead.
+	ClientID *string `json:"client_id,omitempty"`
+	// The client secret of a confidential client that doesn't use HTTP Basic
+	ClientSecret *string `json:"client_secret,omitempty"`
+	// For authorization_code: the authorization code
+	Code *string `json:"code,omitempty"`
+	// For authorization_code: the PKCE verifier (RFC 7636)
+	CodeVerifier *string `json:"code_verifier,omitempty"`
+	// For device_code: the code from the device authorization endpoint
+	DeviceCode *string `json:"device_code,omitempty"`
+	// For authorization_code: the name of the device a native application runs on
+	DeviceName *string `json:"device_name,omitempty"`
+	// What is redeemed for a token
+	GrantType string `json:"grant_type"`
+	// For authorization_code: the redirect URI the authorization request sent
+	RedirectURI *string `json:"redirect_uri,omitempty"`
+	// For refresh_token: the refresh token
+	RefreshToken *string `json:"refresh_token,omitempty"`
+	// For token exchange: urn:ietf:params:oauth:token-type:id_token, or urn:ietf:params:oauth:token-type:access_token for a registered client
+	RequestedTokenType *string `json:"requested_token_type,omitempty"`
+	// Resource indicator (RFC 8707): which of the grant's resources the access token is for
+	Resource *string `json:"resource,omitempty"`
+	// Space-delimited scopes that narrow the grant, for refresh_token and token exchange
+	Scope *string `json:"scope,omitempty"`
+	// For token exchange: the token that identifies the user
+	SubjectToken *string `json:"subject_token,omitempty"`
+	// For token exchange: urn:ietf:params:oauth:token-type:access_token, or urn:ietf:params:oauth:token-type:jwt for a registered client
+	SubjectTokenType *string `json:"subject_token_type,omitempty"`
 }
 
 type PutOrganizationDesktopWallpaperBody struct {
